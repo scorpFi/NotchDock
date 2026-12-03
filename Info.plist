@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>NotchDock</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.adriandarda.NotchDock</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>NotchDock</string>
+    <key>CFBundleDisplayName</key>
+    <string>NotchDock</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>NotchDock reads your calendars to display your upcoming schedule in the top notch drawer.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>NotchDock reads your calendars to display your upcoming schedule in the top notch drawer.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>NotchDock reads and updates your reminders so you can view, complete, and add tasks from the top notch drawer.</string>
+    <key>NSRemindersUsageDescription</key>
+    <string>NotchDock reads and updates your reminders so you can view, complete, and add tasks from the top notch drawer.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>NotchDock connects to Google Chrome to show and control your YouTube Music playback in the top notch drawer.</string>
+</dict>
+</plist>

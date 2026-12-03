@@ -1,0 +1,161 @@
+import AppKit
+@preconcurrency import EventKit
+import SwiftUI
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var panel: NotchPanel?
+    private var statusItem: NSStatusItem?
+    private let hoverController = HoverController()
+    private let sharedEventStore: EKEventStore
+    private let calendarStore: CalendarStore
+    private let remindersStore: RemindersStore
+    private let musicStore = MusicStore()
+    private let launchAtLogin = LaunchAtLoginManager()
+    private var launchAtLoginMenuItem: NSMenuItem?
+
+    override init() {
+        let store = EKEventStore()
+        self.sharedEventStore = store
+        self.calendarStore = CalendarStore(eventStore: store)
+        self.remindersStore = RemindersStore(eventStore: store)
+        super.init()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+
+        setupPanel()
+        setupStatusItem()
+        setupHoverCallbacks()
+
+        hoverController.start()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        hoverController.stop()
+    }
+
+    private func setupPanel() {
+        let initialFrame = hoverController.metrics.windowFrame
+        let panel = NotchPanel(contentRect: initialFrame)
+
+        let rootView = NotchContentView(
+            hoverController: hoverController,
+            calendarStore: calendarStore,
+            remindersStore: remindersStore,
+            musicStore: musicStore,
+            launchAtLogin: launchAtLogin,
+            onQuit: { NSApp.terminate(nil) }
+        )
+
+        let hostingView = NSHostingView(rootView: rootView)
+        hostingView.frame = CGRect(origin: .zero, size: initialFrame.size)
+        hostingView.autoresizingMask = [.width, .height]
+        panel.contentView = hostingView
+
+        panel.orderFrontRegardless()
+        self.panel = panel
+    }
+
+    private func setupHoverCallbacks() {
+        hoverController.onMetricsChanged = { [weak self] newMetrics in
+            guard let self, let panel = self.panel else { return }
+            panel.setFrame(newMetrics.windowFrame, display: true)
+        }
+
+        hoverController.onExpansionChanged = { [weak self] isExpanded in
+            guard let self, let panel = self.panel else { return }
+            panel.ignoresMouseEvents = !isExpanded
+            if isExpanded {
+                panel.setFrame(self.hoverController.metrics.windowFrame, display: false)
+                panel.orderFrontRegardless()
+                self.calendarStore.refreshAuthorizationStatus()
+                if self.calendarStore.authState == .authorized {
+                    self.calendarStore.reloadEvents()
+                }
+                self.remindersStore.refreshAuthorizationStatus()
+                if self.remindersStore.authState == .authorized {
+                    self.remindersStore.reloadReminders()
+                }
+                self.musicStore.refresh()
+            }
+        }
+    }
+
+    private func setupStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = item.button {
+            button.image = NSImage(
+                systemSymbolName: "calendar.day.timeline.left",
+                accessibilityDescription: "NotchDock"
+            )
+            button.image?.isTemplate = true
+        }
+
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Toggle Notch Drawer", action: #selector(toggleDrawer), keyEquivalent: "")
+        menu.addItem(withTitle: "Refresh Calendars", action: #selector(refreshCalendars), keyEquivalent: "r")
+        menu.addItem(withTitle: "Open Apple Calendar", action: #selector(openCalendarApp), keyEquivalent: "")
+        menu.addItem(withTitle: "Open Apple Reminders", action: #selector(openRemindersApp), keyEquivalent: "")
+        menu.addItem(withTitle: "Open YouTube Music", action: #selector(openYouTubeMusic), keyEquivalent: "")
+        menu.addItem(.separator())
+        let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+        loginItem.state = launchAtLogin.isEnabled ? .on : .off
+        menu.addItem(loginItem)
+        self.launchAtLoginMenuItem = loginItem
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit NotchDock", action: #selector(quitApp), keyEquivalent: "q")
+
+        for menuItem in menu.items {
+            menuItem.target = self
+        }
+
+        item.menu = menu
+        self.statusItem = item
+    }
+
+    @objc private func toggleDrawer() {
+        hoverController.toggleManual()
+    }
+
+    @objc private func refreshCalendars() {
+        calendarStore.refreshAuthorizationStatus()
+        calendarStore.reloadEvents()
+        remindersStore.refreshAuthorizationStatus()
+        remindersStore.reloadReminders()
+    }
+
+    @objc private func openCalendarApp() {
+        calendarStore.openAppleCalendarApp()
+    }
+
+    @objc private func openRemindersApp() {
+        remindersStore.openAppleRemindersApp()
+    }
+
+    @objc private func openYouTubeMusic() {
+        musicStore.openYouTubeMusic()
+    }
+
+    @objc private func toggleLaunchAtLogin() {
+        launchAtLogin.toggle()
+        launchAtLoginMenuItem?.state = launchAtLogin.isEnabled ? .on : .off
+    }
+
+    @objc private func quitApp() {
+        NSApp.terminate(nil)
+    }
+}
+
+@main
+enum NotchDockMain {
+    static func main() {
+        MainActor.assumeIsolated {
+            let app = NSApplication.shared
+            let delegate = AppDelegate()
+            app.delegate = delegate
+            app.run()
+        }
+    }
+}
