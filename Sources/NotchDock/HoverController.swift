@@ -6,9 +6,11 @@ final class HoverController: ObservableObject {
     @Published private(set) var isExpanded: Bool = false
     @Published var isPinned: Bool = false
     @Published private(set) var metrics: NotchLayoutMetrics
+    @Published var requestedModule: NotchModule?
 
     var onMetricsChanged: ((NotchLayoutMetrics) -> Void)?
     var onExpansionChanged: ((Bool) -> Void)?
+    var isEditingText: (() -> Bool)?
 
     private let openDelay: TimeInterval = 0.15
     private let closeDelay: TimeInterval = 0.28
@@ -158,7 +160,14 @@ final class HoverController: ObservableObject {
             }
 
             if metrics.triggerRect.contains(point) {
-                scheduleOpenIfNeeded()
+                if isDraggingFiles() {
+                    openWorkItem?.cancel()
+                    openWorkItem = nil
+                    requestedModule = .shelf
+                    setExpanded(true)
+                } else {
+                    scheduleOpenIfNeeded()
+                }
             } else {
                 openWorkItem?.cancel()
                 openWorkItem = nil
@@ -167,7 +176,7 @@ final class HoverController: ObservableObject {
             openWorkItem?.cancel()
             openWorkItem = nil
 
-            if isPinned {
+            if isPinned || (isEditingText?() == true) {
                 closeWorkItem?.cancel()
                 closeWorkItem = nil
                 return
@@ -201,7 +210,7 @@ final class HoverController: ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.closeWorkItem = nil
-            guard !self.isPinned else { return }
+            guard !self.isPinned, self.isEditingText?() != true else { return }
             let point = NSEvent.mouseLocation
             if !self.metrics.expandedActiveRect.contains(point) && !self.metrics.triggerRect.contains(point) {
                 self.setExpanded(false)
@@ -209,6 +218,12 @@ final class HoverController: ObservableObject {
         }
         closeWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + closeDelay, execute: work)
+    }
+
+    private func isDraggingFiles() -> Bool {
+        guard (NSEvent.pressedMouseButtons & 1) != 0 else { return false }
+        let dragPB = NSPasteboard(name: .drag)
+        return dragPB.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
     }
 
     private func setExpanded(_ expanded: Bool) {

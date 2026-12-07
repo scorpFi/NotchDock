@@ -37,6 +37,6 @@
     <key>NSRemindersUsageDescription</key>
     <string>NotchDock reads and updates your reminders so you can view, complete, and add tasks from the top notch drawer.</string>
     <key>NSAppleEventsUsageDescription</key>
-    <string>NotchDock connects to Google Chrome to show and control your YouTube Music playback in the top notch drawer.</string>
+    <string>NotchDock connects to your browser to show and control YouTube and YouTube Music playback in the top notch drawer.</string>
 </dict>
 </plist>

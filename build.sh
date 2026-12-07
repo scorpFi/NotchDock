@@ -23,6 +23,7 @@ if [ -f "$PROJECT_DIR/Resources/AppIcon.icns" ]; then
 fi
 
 echo "Code signing ${APP_BUNDLE} (ad-hoc)..."
+xattr -cr "$APP_BUNDLE"
 codesign --force --deep --sign - "$APP_BUNDLE"
 
 echo "Done! App bundle ready at: $APP_BUNDLE"

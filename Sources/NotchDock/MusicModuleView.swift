@@ -11,15 +11,15 @@ struct MusicModuleView: View {
                 nowPlayingLayout(track)
             } else if store.connectionIssue == .automationDenied {
                 issueCard(
-                    title: "Allow Chrome Automation",
-                    subtitle: "Enable Google Chrome under System Settings > Privacy & Security > Automation > NotchDock so YouTube Music playback can sync.",
+                    title: "Allow Browser Automation",
+                    subtitle: "Enable your browser (Aside, Chrome, etc.) under System Settings > Privacy & Security > Automation > NotchDock so YouTube Music playback can sync.",
                     buttonTitle: "Open Automation Settings",
                     action: { store.openAutomationSettings() }
                 )
             } else if store.connectionIssue == .jsFromAppleEventsDisabled {
                 issueCard(
-                    title: "Enable Apple Events in Chrome",
-                    subtitle: "In Google Chrome's menu bar, enable View > Developer > Allow JavaScript from Apple Events, then click Refresh.",
+                    title: "Enable Apple Events in Your Browser",
+                    subtitle: "In your browser's menu bar (Aside or Chrome), enable View > Developer > Allow JavaScript from Apple Events, then click Refresh.",
                     buttonTitle: "Retry Connection",
                     action: { store.refresh() }
                 )
@@ -34,7 +34,7 @@ struct MusicModuleView: View {
 
     private func nowPlayingLayout(_ track: NowPlayingSnapshot) -> some View {
         HStack(spacing: 22) {
-            artworkView(isPlaying: track.isPlaying)
+            artworkView(isPlaying: track.isPlaying, source: track.source)
 
             VStack(alignment: .leading, spacing: 10) {
                 // Status pill + Open YouTube Music button
@@ -55,13 +55,13 @@ struct MusicModuleView: View {
                     Spacer()
 
                     Button {
-                        store.openYouTubeMusic()
+                        store.openCurrentSource()
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "play.circle.fill")
                                 .font(.system(size: 11))
                                 .foregroundStyle(.red)
-                            Text("YT Music")
+                            Text(track.source.badgeLabel)
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(.white.opacity(0.75))
                         }
@@ -70,7 +70,7 @@ struct MusicModuleView: View {
                         .background(Color.white.opacity(0.08), in: Capsule())
                     }
                     .buttonStyle(.plain)
-                    .help("Open YouTube Music")
+                    .help("Open \(track.source.badgeLabel)")
                 }
 
                 // Track metadata
@@ -150,7 +150,7 @@ struct MusicModuleView: View {
         }
     }
 
-    private func artworkView(isPlaying: Bool) -> some View {
+    private func artworkView(isPlaying: Bool, source: MusicSource) -> some View {
         ZStack {
             if let image = store.artworkImage {
                 Image(nsImage: image)
@@ -175,7 +175,7 @@ struct MusicModuleView: View {
                             .foregroundStyle(.white.opacity(0.92))
                             .symbolEffect(.variableColor.iterative, isActive: isPlaying)
 
-                        Text("YT MUSIC")
+                        Text(source.placeholderLabel)
                             .font(.system(size: 10, weight: .bold))
                             .tracking(1.4)
                             .foregroundStyle(.white.opacity(0.6))
@@ -256,7 +256,7 @@ struct MusicModuleView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.white)
 
-            Text("Play a song in YouTube Music (in Chrome or any browser) and controls will appear here automatically.")
+            Text("Play a song or video in YouTube or YouTube Music (in Aside, Chrome, Brave, Edge or Arc) and controls will appear here automatically.")
                 .font(.system(size: 12))
                 .foregroundStyle(.white.opacity(0.55))
                 .multilineTextAlignment(.center)

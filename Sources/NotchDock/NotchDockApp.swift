@@ -10,6 +10,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let sharedEventStore: EKEventStore
     private let calendarStore: CalendarStore
     private let remindersStore: RemindersStore
+    private let notesStore = NotesStore()
+    private let shelfStore = ShelfStore()
+    private let timerStore = TimerStore()
     private let musicStore = MusicStore()
     private let launchAtLogin = LaunchAtLoginManager()
     private var launchAtLoginMenuItem: NSMenuItem?
@@ -33,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        notesStore.flushPendingSave()
         hoverController.stop()
     }
 
@@ -44,6 +48,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             hoverController: hoverController,
             calendarStore: calendarStore,
             remindersStore: remindersStore,
+            notesStore: notesStore,
+            shelfStore: shelfStore,
+            timerStore: timerStore,
             musicStore: musicStore,
             launchAtLogin: launchAtLogin,
             onQuit: { NSApp.terminate(nil) }
@@ -64,6 +71,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             panel.setFrame(newMetrics.windowFrame, display: true)
         }
 
+        hoverController.isEditingText = { [weak self] in
+            guard let panel = self?.panel, panel.isKeyWindow else { return false }
+            return panel.firstResponder is NSTextView
+        }
+
         hoverController.onExpansionChanged = { [weak self] isExpanded in
             guard let self, let panel = self.panel else { return }
             panel.ignoresMouseEvents = !isExpanded
@@ -78,7 +90,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if self.remindersStore.authState == .authorized {
                     self.remindersStore.reloadReminders()
                 }
+                self.shelfStore.pruneMissingFiles()
                 self.musicStore.refresh()
+            } else {
+                panel.makeFirstResponder(nil)
+                self.notesStore.flushPendingSave()
             }
         }
     }

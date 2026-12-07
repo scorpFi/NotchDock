@@ -3,6 +3,9 @@ import SwiftUI
 enum NotchModule: String, CaseIterable, Identifiable {
     case calendar
     case reminders
+    case notes
+    case shelf
+    case timer
     case music
 
     var id: String { rawValue }
@@ -11,6 +14,9 @@ enum NotchModule: String, CaseIterable, Identifiable {
         switch self {
         case .calendar: return "Calendar"
         case .reminders: return "Reminders"
+        case .notes: return "Notes"
+        case .shelf: return "Shelf"
+        case .timer: return "Timer"
         case .music: return "Music"
         }
     }
@@ -19,6 +25,9 @@ enum NotchModule: String, CaseIterable, Identifiable {
         switch self {
         case .calendar: return "calendar"
         case .reminders: return "checklist"
+        case .notes: return "note.text"
+        case .shelf: return "tray.and.arrow.down"
+        case .timer: return "timer"
         case .music: return "music.note"
         }
     }
@@ -70,8 +79,14 @@ struct UpcomingModulePlaceholderView: View {
             return "View your month grid and upcoming schedule."
         case .reminders:
             return "Apple Reminders integration will live here so you can check off tasks and add quick reminders right from the notch."
+        case .notes:
+            return "Quick local scratchpad and mini-notes right from the notch."
+        case .shelf:
+            return "Park files temporarily on the notch while switching apps or tabs."
+        case .timer:
+            return "Lightweight Focus and Pomodoro timer that stays visible on the notch."
         case .music:
-            return "Now Playing artwork, track controls, and scrubbing for Apple Music and Spotify will plug right into this slot."
+            return "Now Playing artwork, track controls, and scrubbing for YouTube and YouTube Music will plug right into this slot."
         }
     }
 }
