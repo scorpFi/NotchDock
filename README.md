@@ -10,9 +10,9 @@ A macOS menu-bar app that turns the MacBook notch into a drawer. Hover over the 
 | --- | --- |
 | ![Focus timer](docs/screenshots/timer.png) | ![Calendar](docs/screenshots/calendar.png) |
 
-| Drop shelf |
-| --- |
-| ![Drop shelf](docs/screenshots/shelf.png) |
+| Music | Drop shelf |
+| --- | --- |
+| ![Music](docs/screenshots/music.png) | ![Drop shelf](docs/screenshots/shelf.png) |
 
 ## Modules
 
