@@ -83,6 +83,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         pastePlain.keyEquivalentModifierMask = [.command, .option, .shift]
         editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenu.addItem(.separator())
+        // Handled by the Notes body text view (LinkTextView), found through the responder chain.
+        editMenu.addItem(withTitle: "Add Link…", action: #selector(LinkTextView.addLink(_:)), keyEquivalent: "k")
         editItem.submenu = editMenu
         mainMenu.addItem(editItem)
 
