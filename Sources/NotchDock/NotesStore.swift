@@ -6,6 +6,9 @@ struct QuickNote: Identifiable, Codable, Equatable, Sendable {
     let id: UUID
     var title: String
     var body: String
+    /// Rich text (RTF) of the body, holding embedded links. `body` stays the plain-text
+    /// mirror used for search, previews and copying. Nil for notes written before links.
+    var richBody: Data?
     var isPinned: Bool
     var createdAt: Date
     var updatedAt: Date
@@ -14,6 +17,7 @@ struct QuickNote: Identifiable, Codable, Equatable, Sendable {
         id: UUID = UUID(),
         title: String = "",
         body: String = "",
+        richBody: Data? = nil,
         isPinned: Bool = false,
         createdAt: Date = Date(),
         updatedAt: Date = Date()
@@ -21,6 +25,7 @@ struct QuickNote: Identifiable, Codable, Equatable, Sendable {
         self.id = id
         self.title = title
         self.body = body
+        self.richBody = richBody
         self.isPinned = isPinned
         self.createdAt = createdAt
         self.updatedAt = updatedAt
@@ -155,10 +160,11 @@ final class NotesStore: ObservableObject {
         scheduleSave()
     }
 
-    func updateBody(id: UUID, body: String) {
+    func updateRichBody(id: UUID, plain: String, rich: Data?) {
         guard let idx = notes.firstIndex(where: { $0.id == id }) else { return }
-        guard notes[idx].body != body else { return }
-        notes[idx].body = body
+        guard notes[idx].body != plain || notes[idx].richBody != rich else { return }
+        notes[idx].body = plain
+        notes[idx].richBody = rich
         notes[idx].updatedAt = Date()
         scheduleSave()
     }

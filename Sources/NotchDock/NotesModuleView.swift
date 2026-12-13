@@ -4,12 +4,10 @@ struct NotesModuleView: View {
     @ObservedObject var store: NotesStore
 
     @State private var copiedNoteID: UUID?
-    @FocusState private var focusedField: FocusField?
-
-    private enum FocusField: Hashable {
-        case title
-        case body
-    }
+    @State private var linkURLText = ""
+    @StateObject private var editor = NoteEditorController()
+    @FocusState private var titleFocused: Bool
+    @FocusState private var linkFieldFocused: Bool
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -57,7 +55,8 @@ struct NotesModuleView: View {
 
                 Button {
                     store.createNote()
-                    focusedField = .body
+                    titleFocused = false
+                    editor.focus()
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 11, weight: .bold))
@@ -183,14 +182,16 @@ struct NotesModuleView: View {
                     .textFieldStyle(.plain)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.white)
-                    .focused($focusedField, equals: .title)
+                    .focused($titleFocused)
                     .onSubmit {
-                        focusedField = .body
+                        titleFocused = false
+                        editor.focus()
                     }
 
                     Divider()
                         .background(Color.white.opacity(0.08))
 
+                    ZStack(alignment: .bottom) {
                     ZStack(alignment: .topLeading) {
                         if note.body.isEmpty {
                             Text("Jot something down...")
@@ -201,20 +202,98 @@ struct NotesModuleView: View {
                                 .allowsHitTesting(false)
                         }
 
-                        TextEditor(text: bodyBinding(for: note))
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(.white.opacity(0.92))
-                            .scrollContentBackground(.hidden)
-                            .background(Color.clear)
-                            .focused($focusedField, equals: .body)
-                            .padding(.horizontal, -4)
+                        NoteBodyEditor(
+                            noteID: note.id,
+                            plainBody: note.body,
+                            richBody: note.richBody,
+                            controller: editor,
+                            onChange: { plain, rich in
+                                store.updateRichBody(id: note.id, plain: plain, rich: rich)
+                            }
+                        )
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    if editor.linkRequest != nil {
+                        linkBar
+                            .padding(.bottom, 4)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                    }
+                    .animation(.easeInOut(duration: 0.15), value: editor.linkRequest != nil)
+                    .onChange(of: editor.linkRequest) { _, request in
+                        guard let request else { return }
+                        linkURLText = request.initialURL
+                        linkFieldFocused = true
+                    }
                 }
             } else {
                 emptyEditorView
             }
         }
+        .onChange(of: store.selectedNoteID) { _, _ in
+            editor.linkRequest = nil
+        }
+    }
+
+    /// Inline URL field opened by Cmd+K. Return applies, Escape cancels.
+    private var linkBar: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "link")
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.72))
+
+            TextField(
+                "",
+                text: $linkURLText,
+                prompt: Text("Paste or type a link").foregroundStyle(.white.opacity(0.5))
+            )
+            .textFieldStyle(.plain)
+            .font(.system(size: 12))
+            .foregroundStyle(.white)
+            .focused($linkFieldFocused)
+            .onSubmit {
+                editor.applyLink(linkURLText)
+            }
+            .onExitCommand {
+                editor.cancelLink()
+            }
+
+            if editor.linkRequest?.isEditingExistingLink == true {
+                Button {
+                    editor.applyLink("")
+                } label: {
+                    Text("Remove")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.8))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.white.opacity(0.1), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("Remove Link")
+            }
+
+            Button {
+                editor.applyLink(linkURLText)
+            } label: {
+                Text(editor.linkRequest?.isEditingExistingLink == true ? "Update" : "Add")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3)
+                    .background(Color.white, in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color(white: 0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(Color.white.opacity(0.14), lineWidth: 0.75)
+        )
+        .shadow(color: .black.opacity(0.4), radius: 10, y: 4)
     }
 
     private func editorToolbar(for note: QuickNote) -> some View {
@@ -285,7 +364,8 @@ struct NotesModuleView: View {
                 .foregroundStyle(.white.opacity(0.75))
             Button {
                 store.createNote()
-                focusedField = .body
+                titleFocused = false
+                editor.focus()
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "plus")
@@ -336,13 +416,6 @@ struct NotesModuleView: View {
         Binding(
             get: { store.notes.first(where: { $0.id == note.id })?.title ?? "" },
             set: { store.updateTitle(id: note.id, title: $0) }
-        )
-    }
-
-    private func bodyBinding(for note: QuickNote) -> Binding<String> {
-        Binding(
-            get: { store.notes.first(where: { $0.id == note.id })?.body ?? "" },
-            set: { store.updateBody(id: note.id, body: $0) }
         )
     }
 
