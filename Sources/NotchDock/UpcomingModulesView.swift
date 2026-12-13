@@ -7,6 +7,7 @@ enum NotchModule: String, CaseIterable, Identifiable {
     case shelf
     case timer
     case music
+    case pronunciation
 
     var id: String { rawValue }
 
@@ -18,6 +19,7 @@ enum NotchModule: String, CaseIterable, Identifiable {
         case .shelf: return "Shelf"
         case .timer: return "Timer"
         case .music: return "Music"
+        case .pronunciation: return "Word"
         }
     }
 
@@ -29,6 +31,7 @@ enum NotchModule: String, CaseIterable, Identifiable {
         case .shelf: return "tray.and.arrow.down"
         case .timer: return "timer"
         case .music: return "music.note"
+        case .pronunciation: return "waveform"
         }
     }
 }
@@ -87,6 +90,8 @@ struct UpcomingModulePlaceholderView: View {
             return "Lightweight Focus and Pomodoro timer that stays visible on the notch."
         case .music:
             return "Now Playing artwork, track controls, and scrubbing for YouTube and YouTube Music will plug right into this slot."
+        case .pronunciation:
+            return "Hear words and sentences in British English right from the notch."
         }
     }
 }

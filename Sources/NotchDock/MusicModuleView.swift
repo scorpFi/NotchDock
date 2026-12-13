@@ -90,7 +90,7 @@ struct MusicModuleView: View {
                     if !track.album.isEmpty && track.album != track.title {
                         Text(track.album)
                             .font(.system(size: 11))
-                            .foregroundStyle(.white.opacity(0.42))
+                            .foregroundStyle(.white.opacity(0.62))
                             .lineLimit(1)
                     }
                 }

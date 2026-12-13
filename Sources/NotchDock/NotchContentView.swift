@@ -9,9 +9,11 @@ struct NotchContentView: View {
     @ObservedObject var shelfStore: ShelfStore
     @ObservedObject var timerStore: TimerStore
     @ObservedObject var musicStore: MusicStore
+    @ObservedObject var pronunciationStore: PronunciationStore
     @ObservedObject var launchAtLogin: LaunchAtLoginManager
     let onQuit: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedModule: NotchModule = .calendar
 
     private var metrics: NotchLayoutMetrics { hoverController.metrics }
@@ -29,42 +31,30 @@ struct NotchContentView: View {
                     height: currentDrawerHeight,
                     alignment: .top
                 )
-                .background(
-                    NotchShape(
-                        topCornerRadius: isExpanded ? 18 : (showCollapsedTimerPill ? 10 : 8),
-                        bottomCornerRadius: isExpanded ? 24 : (showCollapsedTimerPill ? 14 : 10)
-                    )
-                    .fill(Color.black)
-                    .shadow(
-                        color: Color.black.opacity(isExpanded ? 0.45 : (showCollapsedTimerPill ? 0.28 : 0.0)),
-                        radius: isExpanded ? 18 : (showCollapsedTimerPill ? 8 : 0),
-                        x: 0,
-                        y: isExpanded ? 10 : (showCollapsedTimerPill ? 4 : 0)
-                    )
-                )
-                .overlay(
-                    NotchShape(
-                        topCornerRadius: isExpanded ? 18 : (showCollapsedTimerPill ? 10 : 8),
-                        bottomCornerRadius: isExpanded ? 24 : (showCollapsedTimerPill ? 14 : 10)
-                    )
-                    .stroke(
-                        Color.white.opacity(isExpanded ? 0.12 : (showCollapsedTimerPill ? 0.14 : 0.0)),
-                        lineWidth: 0.75
-                    )
-                )
-                .clipShape(
-                    NotchShape(
-                        topCornerRadius: isExpanded ? 18 : (showCollapsedTimerPill ? 10 : 8),
-                        bottomCornerRadius: isExpanded ? 24 : (showCollapsedTimerPill ? 14 : 10)
-                    )
-                )
+                .background {
+                    drawerShape.fill(Color.black)
+                    if isExpanded {
+                        drawerShape.fill(LinearGradient(
+                            stops: [.init(color: .clear, location: 0.1),
+                                    .init(color: Color(white: 0.065), location: 1)],
+                            startPoint: .top, endPoint: .bottom
+                        ))
+                    }
+                }
+                .clipShape(drawerShape)
+                .overlay(drawerShape.stroke(Color.white.opacity(isDrawerVisible ? 0.17 : 0), lineWidth: 0.8))
+                .background {
+                    drawerShape.fill(.black)
+                        .shadow(color: .black.opacity(isExpanded ? 0.4 : 0.22),
+                                radius: isExpanded ? 14 : 6, y: isExpanded ? 8 : 3)
+                }
                 .opacity(isDrawerVisible ? 1.0 : 0.0)
-                .animation(.spring(response: 0.32, dampingFraction: 0.84), value: isExpanded)
-                .animation(.spring(response: 0.28, dampingFraction: 0.85), value: showCollapsedTimerPill)
+                .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.84), value: isExpanded)
+                .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.85), value: showCollapsedTimerPill)
                 .onDrop(of: [UTType.fileURL], isTargeted: nil) { providers in
                     let handled = shelfStore.handleDrop(providers: providers)
                     if handled {
-                        withAnimation(.easeInOut(duration: 0.18)) {
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
                             selectedModule = .shelf
                         }
                     }
@@ -78,11 +68,18 @@ struct NotchContentView: View {
         )
         .onChange(of: hoverController.requestedModule) { _, requested in
             guard let requested else { return }
-            withAnimation(.easeInOut(duration: 0.18)) {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
                 selectedModule = requested
             }
             hoverController.requestedModule = nil
         }
+    }
+
+    private var drawerShape: NotchShape {
+        NotchShape(
+            topCornerRadius: isExpanded ? 18 : (showCollapsedTimerPill ? 10 : 8),
+            bottomCornerRadius: isExpanded ? 24 : (showCollapsedTimerPill ? 14 : 10)
+        )
     }
 
     private var currentDrawerWidth: CGFloat {
@@ -198,6 +195,14 @@ struct NotchContentView: View {
 
             // Right wing: utility controls
             HStack(spacing: 6) {
+                Text(selectedModule.title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(selectedModule.tint)
+                    .lineLimit(1)
+                    .padding(.trailing, 6)
+                    .accessibilityHidden(true)
+                Divider().frame(height: 14).background(.white.opacity(0.14)).padding(.trailing, 5)
+
                 Button {
                     calendarStore.refreshAuthorizationStatus()
                     calendarStore.reloadEvents()
@@ -209,10 +214,10 @@ struct NotchContentView: View {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.72))
-                        .frame(width: 24, height: 24)
+                        .frame(width: 27, height: 27)
                         .background(Color.white.opacity(0.08), in: Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(DrawerButtonStyle())
                 .help("Refresh All")
 
                 Button {
@@ -221,13 +226,13 @@ struct NotchContentView: View {
                     Image(systemName: hoverController.isPinned ? "pin.fill" : "pin")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(hoverController.isPinned ? .black : .white.opacity(0.72))
-                        .frame(width: 24, height: 24)
+                        .frame(width: 27, height: 27)
                         .background(
                             hoverController.isPinned ? Color.white : Color.white.opacity(0.08),
                             in: Circle()
                         )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(DrawerButtonStyle())
                 .help(hoverController.isPinned ? "Unpin Drawer" : "Keep Drawer Open")
 
                 Menu {
@@ -265,7 +270,7 @@ struct NotchContentView: View {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.72))
-                        .frame(width: 24, height: 24)
+                        .frame(width: 27, height: 27)
                         .background(Color.white.opacity(0.08), in: Circle())
                 }
                 .menuStyle(.borderlessButton)
@@ -276,54 +281,46 @@ struct NotchContentView: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .frame(height: topBarHeight)
-        .padding(.horizontal, 6)
-        .padding(.top, 4)
-        .padding(.bottom, 4)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(.white.opacity(0.1)).frame(height: 0.5).padding(.horizontal, 18)
+        }
+    }
+
+    private func activityColor(for module: NotchModule) -> Color? {
+        switch module {
+        case .music where musicStore.nowPlaying?.isPlaying == true: .red
+        case .timer where timerStore.isRunning: timerStore.mode.accentColor
+        case .shelf where !shelfStore.items.isEmpty && selectedModule != module: .blue
+        case .pronunciation where pronunciationStore.isBusy: .teal
+        default: nil
+        }
     }
 
     private func moduleTabButton(_ module: NotchModule) -> some View {
-        let isSelected = selectedModule == module
-        let showLiveMusicDot = module == .music && (musicStore.nowPlaying?.isPlaying == true)
-        let showLiveTimerDot = module == .timer && timerStore.isRunning
-        let showShelfDot = module == .shelf && !shelfStore.items.isEmpty && !isSelected
-
+        let selected = selectedModule == module
         return Button {
-            withAnimation(.easeInOut(duration: 0.18)) {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
                 selectedModule = module
             }
         } label: {
-            HStack(spacing: 3.5) {
-                Image(systemName: module.systemImage)
-                    .font(.system(size: 10.5, weight: .semibold))
-                if isSelected {
-                    Text(module.title)
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .lineLimit(1)
+            Image(systemName: module.systemImage)
+                .font(.system(size: 13, weight: .semibold))
+                .frame(width: 27, height: 27)
+                .overlay(alignment: .topTrailing) {
+                    if let color = activityColor(for: module) {
+                        Circle().fill(color).frame(width: 6, height: 6)
+                            .overlay(Circle().stroke(.black, lineWidth: 1))
+                            .padding(1)
+                    }
                 }
-                if showLiveMusicDot {
-                    Circle()
-                        .fill(Color.red)
-                        .frame(width: 4.5, height: 4.5)
-                } else if showLiveTimerDot {
-                    Circle()
-                        .fill(timerStore.mode.accentColor)
-                        .frame(width: 4.5, height: 4.5)
-                } else if showShelfDot {
-                    Circle()
-                        .fill(Color.blue)
-                        .frame(width: 4.5, height: 4.5)
-                }
-            }
-            .foregroundStyle(isSelected ? Color.black : Color.white.opacity(0.68))
-            .padding(.horizontal, isSelected ? 8 : 6.5)
-            .padding(.vertical, 5)
-            .background(
-                isSelected ? Color.white : Color.white.opacity(0.08),
-                in: Capsule()
-            )
-            .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(selected ? module.tint : Color.white.opacity(0.76))
+                .background(selected ? module.tint.opacity(0.17) : Color.clear, in: Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DrawerButtonStyle())
+        .accessibilityLabel(module.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .help(module.title)
     }
 
@@ -342,6 +339,8 @@ struct NotchContentView: View {
             TimerModuleView(store: timerStore)
         case .music:
             MusicModuleView(store: musicStore)
+        case .pronunciation:
+            PronunciationModuleView(store: pronunciationStore)
         }
     }
 }

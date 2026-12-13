@@ -51,9 +51,7 @@ final class TimerStore: ObservableObject {
     private var tickTimer: Timer?
     private var finishResetWorkItem: DispatchWorkItem?
 
-    var isPaused: Bool {
-        !isRunning && !didFinish && remainingSeconds > 0 && remainingSeconds < totalSeconds
-    }
+    @Published private(set) var isPaused = false
 
     /// Whether the compact timer pill should stay visible on the collapsed notch.
     var isPillVisible: Bool {
@@ -81,6 +79,7 @@ final class TimerStore: ObservableObject {
         stopTicker()
         finishResetWorkItem?.cancel()
         didFinish = false
+        isPaused = false
         mode = preset.mode
         totalSeconds = preset.minutes * 60
         remainingSeconds = totalSeconds
@@ -97,6 +96,7 @@ final class TimerStore: ObservableObject {
     func start() {
         finishResetWorkItem?.cancel()
         didFinish = false
+        isPaused = false
         if remainingSeconds <= 0 {
             remainingSeconds = totalSeconds
         }
@@ -106,20 +106,29 @@ final class TimerStore: ObservableObject {
     }
 
     func pause() {
-        updateRemainingFromClock()
+        guard isRunning else { return }
+        handleTick()
+        guard isRunning else { return }
         stopTicker()
+        isPaused = true
     }
 
     func reset() {
         stopTicker()
         finishResetWorkItem?.cancel()
         didFinish = false
+        isPaused = false
         remainingSeconds = totalSeconds
     }
 
     func adjustMinutes(by delta: Int) {
+        if isRunning {
+            handleTick()
+            guard isRunning else { return }
+        }
         let deltaSeconds = delta * 60
         let newRemaining = max(60, min(180 * 60, remainingSeconds + deltaSeconds))
+        guard newRemaining != remainingSeconds, delta >= 0 || newRemaining < remainingSeconds else { return }
         remainingSeconds = newRemaining
         if !isRunning && !isPaused {
             totalSeconds = newRemaining
@@ -161,7 +170,8 @@ final class TimerStore: ObservableObject {
     private func updateRemainingFromClock() {
         guard let endDate else { return }
         let secs = Int(ceil(endDate.timeIntervalSinceNow))
-        remainingSeconds = max(0, secs)
+        let updated = max(0, secs)
+        if updated != remainingSeconds { remainingSeconds = updated }
     }
 
     private func completeSession() {

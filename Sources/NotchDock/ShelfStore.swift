@@ -6,11 +6,13 @@ import UniformTypeIdentifiers
 struct ShelfItem: Identifiable, Codable, Equatable, Sendable {
     let id: UUID
     let path: String
+    let originalPath: String?
     let addedAt: Date
 
-    init(id: UUID = UUID(), url: URL, addedAt: Date = Date()) {
+    init(id: UUID = UUID(), url: URL, originalPath: String? = nil, addedAt: Date = Date()) {
         self.id = id
         self.path = url.path
+        self.originalPath = originalPath
         self.addedAt = addedAt
     }
 
@@ -50,6 +52,7 @@ final class ShelfStore: ObservableObject {
     @Published private(set) var items: [ShelfItem] = []
 
     private let storageURL: URL
+    private let shelfFilesDirectory: URL
     private var thumbnailCache: [String: NSImage] = [:]
 
     init() {
@@ -57,31 +60,64 @@ final class ShelfStore: ObservableObject {
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         let dir = appSupport.appendingPathComponent("NotchDock", isDirectory: true)
         self.storageURL = dir.appendingPathComponent("shelf.json")
+        self.shelfFilesDirectory = dir.appendingPathComponent("ShelfFiles", isDirectory: true)
         loadItems()
     }
 
     func addFiles(_ urls: [URL]) {
-        var addedAny = false
+        var changed = false
         for rawURL in urls {
-            let url = rawURL.standardizedFileURL
-            guard url.isFileURL, FileManager.default.fileExists(atPath: url.path) else { continue }
-            if items.contains(where: { $0.path == url.path }) {
+            let sourceURL = rawURL.standardizedFileURL
+            guard sourceURL.isFileURL, FileManager.default.fileExists(atPath: sourceURL.path) else { continue }
+
+            // Ignore files already inside NotchDock's own permanent shelf vault
+            if isManagedPath(sourceURL.path) {
                 continue
             }
-            items.insert(ShelfItem(url: url), at: 0)
-            addedAny = true
+
+            // If the same source file is dropped again, refresh its stored copy in place
+            if let existingIndex = items.firstIndex(where: { $0.originalPath == sourceURL.path }) {
+                let existing = items[existingIndex]
+                if let storedURL = storeCopy(from: sourceURL, id: existing.id) {
+                    thumbnailCache.removeValue(forKey: existing.path)
+                    let updated = ShelfItem(
+                        id: existing.id,
+                        url: storedURL,
+                        originalPath: sourceURL.path,
+                        addedAt: Date()
+                    )
+                    items.remove(at: existingIndex)
+                    items.insert(updated, at: 0)
+                    changed = true
+                }
+                continue
+            }
+
+            let newID = UUID()
+            if let storedURL = storeCopy(from: sourceURL, id: newID) {
+                items.insert(ShelfItem(id: newID, url: storedURL, originalPath: sourceURL.path), at: 0)
+                changed = true
+            }
         }
-        if addedAny {
+        if changed {
             persist()
         }
     }
 
     func removeItem(id: UUID) {
+        let removed = items.filter { $0.id == id }
+        for item in removed {
+            thumbnailCache.removeValue(forKey: item.path)
+            deleteManagedStorage(for: item)
+        }
         items.removeAll { $0.id == id }
         persist()
     }
 
     func clearAll() {
+        for item in items {
+            deleteManagedStorage(for: item)
+        }
         items.removeAll()
         thumbnailCache.removeAll()
         persist()
@@ -89,6 +125,10 @@ final class ShelfStore: ObservableObject {
 
     func pruneMissingFiles() {
         let before = items.count
+        let missing = items.filter { !FileManager.default.fileExists(atPath: $0.path) }
+        for item in missing {
+            thumbnailCache.removeValue(forKey: item.path)
+        }
         items.removeAll { !FileManager.default.fileExists(atPath: $0.path) }
         if items.count != before {
             persist()
@@ -155,6 +195,44 @@ final class ShelfStore: ObservableObject {
         return accepted
     }
 
+    private func isManagedPath(_ path: String) -> Bool {
+        let managedRoot = shelfFilesDirectory.standardizedFileURL.path
+        let candidate = URL(fileURLWithPath: path).standardizedFileURL.path
+        return candidate.hasPrefix(managedRoot + "/")
+    }
+
+    private func storeCopy(from sourceURL: URL, id: UUID) -> URL? {
+        let fm = FileManager.default
+        let itemDir = shelfFilesDirectory.appendingPathComponent(id.uuidString, isDirectory: true)
+        let destURL = itemDir.appendingPathComponent(sourceURL.lastPathComponent)
+        let stagingURL = itemDir.appendingPathComponent(".staging-\(UUID().uuidString)")
+
+        do {
+            try fm.createDirectory(at: itemDir, withIntermediateDirectories: true)
+            try fm.copyItem(at: sourceURL, to: stagingURL)
+            if fm.fileExists(atPath: destURL.path) {
+                try fm.removeItem(at: destURL)
+            }
+            try fm.moveItem(at: stagingURL, to: destURL)
+            return destURL
+        } catch {
+            try? fm.removeItem(at: stagingURL)
+            return nil
+        }
+    }
+
+    private func deleteManagedStorage(for item: ShelfItem) {
+        guard isManagedPath(item.path) else { return }
+        let fm = FileManager.default
+        let parentDir = item.url.deletingLastPathComponent()
+        if parentDir.lastPathComponent == item.id.uuidString,
+           parentDir.deletingLastPathComponent().standardizedFileURL.path == shelfFilesDirectory.standardizedFileURL.path {
+            try? fm.removeItem(at: parentDir)
+        } else {
+            try? fm.removeItem(at: item.url)
+        }
+    }
+
     private func loadItems() {
         guard FileManager.default.fileExists(atPath: storageURL.path) else { return }
         do {
@@ -162,7 +240,36 @@ final class ShelfStore: ObservableObject {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             let decoded = try decoder.decode([ShelfItem].self, from: data)
-            items = decoded.filter { FileManager.default.fileExists(atPath: $0.path) }
+
+            var migratedItems: [ShelfItem] = []
+            var didMutate = false
+
+            for item in decoded {
+                guard FileManager.default.fileExists(atPath: item.path) else {
+                    didMutate = true
+                    continue
+                }
+                if isManagedPath(item.path) {
+                    migratedItems.append(item)
+                } else if let storedURL = storeCopy(from: item.url, id: item.id) {
+                    migratedItems.append(
+                        ShelfItem(
+                            id: item.id,
+                            url: storedURL,
+                            originalPath: item.originalPath ?? item.path,
+                            addedAt: item.addedAt
+                        )
+                    )
+                    didMutate = true
+                } else {
+                    migratedItems.append(item)
+                }
+            }
+
+            items = migratedItems
+            if didMutate {
+                persist()
+            }
         } catch {
             items = []
         }

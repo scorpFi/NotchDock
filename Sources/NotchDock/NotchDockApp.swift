@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let shelfStore = ShelfStore()
     private let timerStore = TimerStore()
     private let musicStore = MusicStore()
+    private let pronunciationStore = PronunciationStore()
     private let launchAtLogin = LaunchAtLoginManager()
     private var launchAtLoginMenuItem: NSMenuItem?
 
@@ -33,9 +34,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupHoverCallbacks()
 
         hoverController.start()
+        if CommandLine.arguments.contains("--pin-drawer") {
+            hoverController.isPinned = true
+            hoverController.toggleManual()
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        pronunciationStore.stop()
         notesStore.flushPendingSave()
         hoverController.stop()
     }
@@ -52,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             shelfStore: shelfStore,
             timerStore: timerStore,
             musicStore: musicStore,
+            pronunciationStore: pronunciationStore,
             launchAtLogin: launchAtLogin,
             onQuit: { NSApp.terminate(nil) }
         )

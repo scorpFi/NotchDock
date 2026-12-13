@@ -52,11 +52,11 @@ struct TimerModuleView: View {
                         Text("PAUSED")
                             .font(.system(size: 9.5, weight: .semibold))
                             .tracking(0.8)
-                            .foregroundStyle(.white.opacity(0.45))
+                            .foregroundStyle(.white.opacity(0.62))
                     } else if store.completedFocusSessions > 0 {
                         Text("\(store.completedFocusSessions) \(store.completedFocusSessions == 1 ? "session" : "sessions") today")
                             .font(.system(size: 10))
-                            .foregroundStyle(.white.opacity(0.45))
+                            .foregroundStyle(.white.opacity(0.62))
                     }
                 }
             }
@@ -64,7 +64,7 @@ struct TimerModuleView: View {
 
             Text(store.isPillVisible ? "Visible on notch while collapsed" : "Stays on notch once started")
                 .font(.system(size: 10.5))
-                .foregroundStyle(.white.opacity(0.42))
+                .foregroundStyle(.white.opacity(0.62))
         }
     }
 
@@ -76,7 +76,7 @@ struct TimerModuleView: View {
                 Text("PRESETS")
                     .font(.system(size: 10, weight: .semibold))
                     .tracking(0.8)
-                    .foregroundStyle(.white.opacity(0.42))
+                    .foregroundStyle(.white.opacity(0.62))
 
                 LazyVGrid(
                     columns: [
@@ -104,7 +104,7 @@ struct TimerModuleView: View {
                         .padding(.vertical, 5)
                         .background(Color.white.opacity(0.08), in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(DrawerButtonStyle())
 
                 Button {
                     store.adjustMinutes(by: 5)
@@ -116,7 +116,7 @@ struct TimerModuleView: View {
                         .padding(.vertical, 5)
                         .background(Color.white.opacity(0.08), in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(DrawerButtonStyle())
 
                 Spacer()
             }
@@ -137,9 +137,9 @@ struct TimerModuleView: View {
                     .foregroundStyle(.black)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
-                    .background(Color.white, in: Capsule())
+                    .background(store.mode.accentColor, in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(DrawerButtonStyle())
 
                 Button {
                     store.reset()
@@ -150,7 +150,7 @@ struct TimerModuleView: View {
                         .frame(width: 38, height: 38)
                         .background(Color.white.opacity(0.09), in: Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(DrawerButtonStyle())
                 .help("Reset Timer")
             }
         }
@@ -168,7 +168,7 @@ struct TimerModuleView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 7)
                 .background(
-                    isSelected ? Color.white : Color.white.opacity(0.08),
+                    isSelected ? store.mode.accentColor : Color.white.opacity(0.08),
                     in: RoundedRectangle(cornerRadius: 9, style: .continuous)
                 )
         }

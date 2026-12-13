@@ -1,0 +1,4 @@
+module CSpeechBridge {
+    header "SpeechBridge.h"
+    export *
+}

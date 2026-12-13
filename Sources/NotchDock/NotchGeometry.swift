@@ -6,7 +6,7 @@ struct NotchLayoutMetrics: Equatable {
     let notchWidth: CGFloat
     let notchHeight: CGFloat
 
-    let expandedWidth: CGFloat = 700
+    let expandedWidth: CGFloat = 780
     let expandedHeight: CGFloat = 348
 
     let horizontalShadowPadding: CGFloat = 28

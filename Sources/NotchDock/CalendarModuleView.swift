@@ -44,7 +44,7 @@ struct CalendarModuleView: View {
                         .padding(.vertical, 3)
                         .background(Color.white.opacity(0.12), in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(DrawerButtonStyle())
 
                 Button {
                     store.shiftMonth(by: -1)
@@ -55,7 +55,7 @@ struct CalendarModuleView: View {
                         .frame(width: 22, height: 22)
                         .background(Color.white.opacity(0.08), in: Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(DrawerButtonStyle())
 
                 Button {
                     store.shiftMonth(by: 1)
@@ -66,15 +66,15 @@ struct CalendarModuleView: View {
                         .frame(width: 22, height: 22)
                         .background(Color.white.opacity(0.08), in: Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(DrawerButtonStyle())
             }
 
             // Weekday labels
             LazyVGrid(columns: columns, spacing: 2) {
-                ForEach(weekdaySymbols, id: \.self) { symbol in
+                ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
                     Text(symbol)
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(.white.opacity(0.62))
                         .frame(height: 16)
                 }
             }
@@ -107,15 +107,15 @@ struct CalendarModuleView: View {
                         isSelected
                             ? Color.black
                             : (isToday
-                                ? Color.red
-                                : (isCurrentMonth ? Color.white : Color.white.opacity(0.28)))
+                                ? NotchModule.calendar.tint
+                                : (isCurrentMonth ? Color.white : Color.white.opacity(0.44)))
                     )
                     .frame(width: 24, height: 22)
                     .background {
                         if isSelected {
-                            Circle().fill(Color.white)
+                            Circle().fill(NotchModule.calendar.tint)
                         } else if isToday {
-                            Circle().stroke(Color.red.opacity(0.85), lineWidth: 1.2)
+                            Circle().stroke(NotchModule.calendar.tint.opacity(0.85), lineWidth: 1.2)
                         }
                     }
 
@@ -131,7 +131,7 @@ struct CalendarModuleView: View {
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DrawerButtonStyle())
     }
 
     // MARK: - Day Agenda
@@ -145,7 +145,7 @@ struct CalendarModuleView: View {
                         .foregroundStyle(.white)
                     Text(selectedDaySubline)
                         .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.5))
+                        .foregroundStyle(.white.opacity(0.62))
                 }
 
                 Spacer()
@@ -182,20 +182,10 @@ struct CalendarModuleView: View {
 
             case .authorized:
                 if store.selectedDayEvents.isEmpty {
-                    VStack(spacing: 8) {
-                        Spacer()
-                        Image(systemName: "calendar.badge.checkmark")
-                            .font(.system(size: 24, weight: .light))
-                            .foregroundStyle(.white.opacity(0.35))
-                        Text("No events scheduled")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.6))
-                        Text("Your day is wide open.")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.white.opacity(0.38))
-                        Spacer()
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    DrawerEmptyState(
+                        symbol: "calendar.badge.checkmark", tint: NotchModule.calendar.tint,
+                        title: "No events scheduled", detail: "Choose another day to see its events."
+                    )
                 } else {
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(spacing: 7) {
@@ -230,18 +220,18 @@ struct CalendarModuleView: View {
 
                     Text("•")
                         .font(.system(size: 9))
-                        .foregroundStyle(.white.opacity(0.3))
+                        .foregroundStyle(.white.opacity(0.62))
 
                     Text(event.calendarTitle)
                         .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.48))
+                        .foregroundStyle(.white.opacity(0.62))
                         .lineLimit(1)
                 }
 
                 if let location = event.location, !location.isEmpty {
                     Text(location)
                         .font(.system(size: 10.5))
-                        .foregroundStyle(.white.opacity(0.42))
+                        .foregroundStyle(.white.opacity(0.62))
                         .lineLimit(1)
                 }
             }
@@ -329,12 +319,12 @@ struct CalendarModuleView: View {
 
     private var selectedDaySubline: String {
         let formatter = DateFormatter()
-        formatter.dateFormat = "MMMM d, yyyy"
+        formatter.setLocalizedDateFormatFromTemplate("d MMMM yyyy")
         return formatter.string(from: store.selectedDate)
     }
 
     private var weekdaySymbols: [String] {
-        let symbols = calendar.veryShortStandaloneWeekdaySymbols
+        let symbols = calendar.shortStandaloneWeekdaySymbols
         let firstWeekdayIndex = calendar.firstWeekday - 1
         return Array(symbols[firstWeekdayIndex...]) + Array(symbols[..<firstWeekdayIndex])
     }

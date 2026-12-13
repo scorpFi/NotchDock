@@ -15,6 +15,8 @@ final class HoverController: ObservableObject {
     private let openDelay: TimeInterval = 0.15
     private let closeDelay: TimeInterval = 0.28
 
+    private var waitingForTriggerExit = false
+    private var waitingForDrawerEntry = false
     private var openWorkItem: DispatchWorkItem?
     private var closeWorkItem: DispatchWorkItem?
     private var globalMouseMonitor: Any?
@@ -60,7 +62,7 @@ final class HoverController: ObservableObject {
             matching: [.leftMouseDown, .rightMouseDown]
         ) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.isExpanded, !self.isPinned else { return }
+                guard let self, self.isExpanded, !self.isPinned, NSApp.modalWindow == nil else { return }
                 let point = NSEvent.mouseLocation
                 if !self.metrics.expandedActiveRect.contains(point) {
                     self.collapseImmediately()
@@ -69,7 +71,7 @@ final class HoverController: ObservableObject {
         }
 
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
-            if event.keyCode == 53, let self, self.isExpanded {
+            if event.keyCode == 53, let self, self.isExpanded, NSApp.modalWindow == nil {
                 self.isPinned = false
                 self.collapseImmediately()
                 return nil
@@ -99,8 +101,7 @@ final class HoverController: ObservableObject {
     }
 
     func stop() {
-        openWorkItem?.cancel()
-        closeWorkItem?.cancel()
+        cancelPendingTransitions()
         if let globalMouseMonitor { NSEvent.removeMonitor(globalMouseMonitor) }
         if let localMouseMonitor { NSEvent.removeMonitor(localMouseMonitor) }
         if let globalClickMonitor { NSEvent.removeMonitor(globalClickMonitor) }
@@ -119,21 +120,31 @@ final class HoverController: ObservableObject {
     }
 
     func toggleManual() {
-        openWorkItem?.cancel()
-        closeWorkItem?.cancel()
         if isExpanded {
             isPinned = false
-            setExpanded(false)
+            collapseImmediately()
         } else {
+            cancelPendingTransitions()
+            waitingForTriggerExit = false
             refreshMetricsForCurrentPointer()
+            // Give the pointer time to travel from the status menu.
+            waitingForDrawerEntry = !metrics.expandedActiveRect.contains(NSEvent.mouseLocation)
             setExpanded(true)
         }
     }
 
     func collapseImmediately() {
-        openWorkItem?.cancel()
-        closeWorkItem?.cancel()
+        cancelPendingTransitions()
+        waitingForDrawerEntry = false
+        waitingForTriggerExit = metrics.triggerRect.contains(NSEvent.mouseLocation)
         setExpanded(false)
+    }
+
+    private func cancelPendingTransitions() {
+        openWorkItem?.cancel()
+        openWorkItem = nil
+        closeWorkItem?.cancel()
+        closeWorkItem = nil
     }
 
     private func refreshMetricsForCurrentPointer() {
@@ -151,7 +162,7 @@ final class HoverController: ObservableObject {
 
         if !isExpanded {
             // Track whichever display the cursor is currently on when collapsed
-            if let screen = NotchLayoutMetrics.screenContaining(point: point) {
+            if !metrics.screenFrame.contains(point), let screen = NotchLayoutMetrics.screenContaining(point: point) {
                 let candidate = NotchLayoutMetrics.forScreen(screen)
                 if candidate != metrics {
                     metrics = candidate
@@ -165,10 +176,11 @@ final class HoverController: ObservableObject {
                     openWorkItem = nil
                     requestedModule = .shelf
                     setExpanded(true)
-                } else {
+                } else if !waitingForTriggerExit {
                     scheduleOpenIfNeeded()
                 }
             } else {
+                waitingForTriggerExit = false
                 openWorkItem?.cancel()
                 openWorkItem = nil
             }
@@ -176,7 +188,12 @@ final class HoverController: ObservableObject {
             openWorkItem?.cancel()
             openWorkItem = nil
 
-            if isPinned || (isEditingText?() == true) {
+            if waitingForDrawerEntry {
+                guard metrics.expandedActiveRect.contains(point) else { return }
+                waitingForDrawerEntry = false
+            }
+
+            if isPinned || (isEditingText?() == true) || NSApp.modalWindow != nil {
                 closeWorkItem?.cancel()
                 closeWorkItem = nil
                 return
@@ -210,7 +227,7 @@ final class HoverController: ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.closeWorkItem = nil
-            guard !self.isPinned, self.isEditingText?() != true else { return }
+            guard !self.isPinned, self.isEditingText?() != true, NSApp.modalWindow == nil else { return }
             let point = NSEvent.mouseLocation
             if !self.metrics.expandedActiveRect.contains(point) && !self.metrics.triggerRect.contains(point) {
                 self.setExpanded(false)
@@ -228,6 +245,7 @@ final class HoverController: ObservableObject {
 
     private func setExpanded(_ expanded: Bool) {
         guard isExpanded != expanded else { return }
+        if expanded { waitingForTriggerExit = false }
         isExpanded = expanded
         onExpansionChanged?(expanded)
     }

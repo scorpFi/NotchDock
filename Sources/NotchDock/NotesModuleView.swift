@@ -48,7 +48,7 @@ struct NotesModuleView: View {
 
                 Text("\(store.notes.count)")
                     .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(.white.opacity(0.62))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1.5)
                     .background(Color.white.opacity(0.08), in: Capsule())
@@ -78,7 +78,7 @@ struct NotesModuleView: View {
                     Spacer()
                     Text(store.searchText.isEmpty ? "No notes yet" : "No matches")
                         .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(.white.opacity(0.62))
                     Spacer()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -99,15 +99,15 @@ struct NotesModuleView: View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(.white.opacity(0.42))
+                .foregroundStyle(.white.opacity(0.62))
 
             TextField(
                 "",
                 text: $store.searchText,
-                prompt: Text("Filter notes...").foregroundStyle(.white.opacity(0.35))
+                prompt: Text("Filter notes...").foregroundStyle(.white.opacity(0.62))
             )
             .textFieldStyle(.plain)
-            .font(.system(size: 11.5))
+            .font(.system(size: 12))
             .foregroundStyle(.white)
 
             if !store.searchText.isEmpty {
@@ -116,7 +116,7 @@ struct NotesModuleView: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(.white.opacity(0.62))
                 }
                 .buttonStyle(.plain)
             }
@@ -147,7 +147,7 @@ struct NotesModuleView: View {
                     Spacer(minLength: 4)
 
                     Text(relativeTimestamp(note.updatedAt))
-                        .font(.system(size: 9.5, weight: .medium))
+                        .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(isSelected ? .black.opacity(0.55) : .white.opacity(0.38))
                 }
 
@@ -178,10 +178,10 @@ struct NotesModuleView: View {
                     TextField(
                         "",
                         text: titleBinding(for: note),
-                        prompt: Text("Title (optional)").foregroundStyle(.white.opacity(0.32))
+                        prompt: Text("Title (optional)").foregroundStyle(.white.opacity(0.62))
                     )
                     .textFieldStyle(.plain)
-                    .font(.system(size: 14.5, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.white)
                     .focused($focusedField, equals: .title)
                     .onSubmit {
@@ -195,7 +195,7 @@ struct NotesModuleView: View {
                         if note.body.isEmpty {
                             Text("Jot something down...")
                                 .font(.system(size: 12.5))
-                                .foregroundStyle(.white.opacity(0.32))
+                                .foregroundStyle(.white.opacity(0.62))
                                 .padding(.top, 2)
                                 .padding(.leading, 4)
                                 .allowsHitTesting(false)
@@ -222,7 +222,7 @@ struct NotesModuleView: View {
         return HStack(spacing: 6) {
             Text(editorMetaLabel(for: note))
                 .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(.white.opacity(0.42))
+                .foregroundStyle(.white.opacity(0.62))
                 .lineLimit(1)
 
             Spacer()
@@ -279,7 +279,7 @@ struct NotesModuleView: View {
             Spacer()
             Image(systemName: "note.text")
                 .font(.system(size: 26, weight: .light))
-                .foregroundStyle(.white.opacity(0.35))
+                .foregroundStyle(.white.opacity(0.62))
             Text("No Note Selected")
                 .font(.system(size: 13.5, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.75))

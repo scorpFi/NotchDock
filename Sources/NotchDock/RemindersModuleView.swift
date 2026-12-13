@@ -55,7 +55,7 @@ struct RemindersModuleView: View {
 
                 Text("MY LISTS")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.4))
+                    .foregroundStyle(.white.opacity(0.62))
                     .padding(.horizontal, 8)
 
                 ScrollView(.vertical, showsIndicators: false) {
@@ -157,7 +157,7 @@ struct RemindersModuleView: View {
                         .foregroundStyle(.white)
                     Text("\(store.filteredReminders.count) remaining")
                         .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.48))
+                        .foregroundStyle(.white.opacity(0.62))
                 }
 
                 Spacer()
@@ -196,20 +196,10 @@ struct RemindersModuleView: View {
                 quickAddBar
 
                 if store.filteredReminders.isEmpty {
-                    VStack(spacing: 8) {
-                        Spacer()
-                        Image(systemName: "checkmark.circle")
-                            .font(.system(size: 24, weight: .light))
-                            .foregroundStyle(.white.opacity(0.35))
-                        Text("All caught up")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.6))
-                        Text("Type above to add a reminder.")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.white.opacity(0.38))
-                        Spacer()
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    DrawerEmptyState(
+                        symbol: "checkmark.circle", tint: NotchModule.reminders.tint,
+                        title: "All caught up", detail: "Type above to add a reminder."
+                    )
                 } else {
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(spacing: 6) {
@@ -228,12 +218,12 @@ struct RemindersModuleView: View {
         HStack(spacing: 8) {
             Image(systemName: "plus.circle.fill")
                 .font(.system(size: 14))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(.white.opacity(0.62))
 
             TextField(
                 "",
                 text: $newReminderTitle,
-                prompt: Text("Quick add reminder...").foregroundStyle(.white.opacity(0.38))
+                prompt: Text("Quick add reminder...").foregroundStyle(.white.opacity(0.62))
             )
             .textFieldStyle(.plain)
             .font(.system(size: 12))
@@ -309,12 +299,12 @@ struct RemindersModuleView: View {
                     if item.dueLabel != nil {
                         Text("•")
                             .font(.system(size: 9))
-                            .foregroundStyle(.white.opacity(0.3))
+                            .foregroundStyle(.white.opacity(0.62))
                     }
 
                     Text(item.listTitle)
                         .font(.system(size: 10.5))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(.white.opacity(0.62))
                         .lineLimit(1)
                 }
             }
