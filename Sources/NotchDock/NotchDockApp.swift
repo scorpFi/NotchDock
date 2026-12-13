@@ -38,6 +38,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             hoverController.isPinned = true
             hoverController.toggleManual()
         }
+        // `--module <name>` opens on a given tab, e.g. for README screenshots.
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--module"), i + 1 < args.count,
+           let module = NotchModule(rawValue: args[i + 1]) {
+            DispatchQueue.main.async { [weak self] in
+                self?.hoverController.requestedModule = module
+            }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
