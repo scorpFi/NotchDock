@@ -21,8 +21,8 @@ struct NotchLayoutMetrics: Equatable {
     }
 
     var triggerRect: CGRect {
-        let width = max(notchWidth + 56, 240)
-        let belowTop = max(notchHeight + 10, 42)
+        let width = max(notchWidth + 24, 200)
+        let belowTop = max(notchHeight + 4, 34)
         let topOverflow: CGFloat = 12
         let x = round(screenFrame.midX - width / 2)
         let y = screenFrame.maxY - belowTop

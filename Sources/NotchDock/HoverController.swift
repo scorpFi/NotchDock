@@ -12,7 +12,7 @@ final class HoverController: ObservableObject {
     var onExpansionChanged: ((Bool) -> Void)?
     var isEditingText: (() -> Bool)?
 
-    private let openDelay: TimeInterval = 0.15
+    private let openDelay: TimeInterval = 0.28
     private let closeDelay: TimeInterval = 0.28
 
     private var waitingForTriggerExit = false
