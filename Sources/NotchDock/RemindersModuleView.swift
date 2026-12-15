@@ -2,10 +2,18 @@ import SwiftUI
 
 struct RemindersModuleView: View {
     @ObservedObject var store: RemindersStore
-    @State private var newReminderTitle: String = ""
     @State private var completingIDs: Set<String> = []
 
     var body: some View {
+        if store.authState == .authorized, let draft = $store.draft.activeEditor {
+            ScheduleEditor(module: .reminders, draft: draft, destinations: store.destinations,
+                           cancel: { store.draft = nil }, save: store.saveReminder)
+        } else {
+            overview
+        }
+    }
+
+    private var overview: some View {
         HStack(spacing: 16) {
             sidebarSection
                 .frame(width: 186)
@@ -162,6 +170,20 @@ struct RemindersModuleView: View {
 
                 Spacer()
 
+                if store.authState == .authorized {
+                    Button {
+                        store.actionError = nil
+                        store.draft = store.newReminder()
+                    } label: {
+                        Label("New reminder", systemImage: "plus")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(NotchModule.reminders.tint, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 Button {
                     store.openAppleRemindersApp()
                 } label: {
@@ -179,7 +201,7 @@ struct RemindersModuleView: View {
             case .notDetermined:
                 permissionCard(
                     title: "Connect Apple Reminders",
-                    subtitle: "Grant access to view, check off, and quick-add reminders right from the notch.",
+                    subtitle: "Grant access to view, add, edit and complete reminders right from the notch.",
                     buttonTitle: "Allow Reminders Access",
                     action: { store.requestAccess() }
                 )
@@ -193,7 +215,12 @@ struct RemindersModuleView: View {
                 )
 
             case .authorized:
+                if let error = store.actionError {
+                    Button(error + "  ×") { store.actionError = nil }
+                        .buttonStyle(.plain).font(.caption).foregroundStyle(.orange).lineLimit(2)
+                }
                 quickAddBar
+                    .environment(\.colorScheme, .dark)
 
                 if store.filteredReminders.isEmpty {
                     DrawerEmptyState(
@@ -201,14 +228,8 @@ struct RemindersModuleView: View {
                         title: "All caught up", detail: "Type above to add a reminder."
                     )
                 } else {
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(spacing: 6) {
-                            ForEach(store.filteredReminders) { item in
-                                reminderRow(item)
-                            }
-                        }
-                        .padding(.trailing, 2)
-                    }
+                    ScheduleList(items: store.filteredReminders, canEdit: { $0.editable },
+                                 edit: { store.editReminder($0.id) }, row: reminderRow)
                 }
             }
         }
@@ -222,8 +243,8 @@ struct RemindersModuleView: View {
 
             TextField(
                 "",
-                text: $newReminderTitle,
-                prompt: Text("Quick add reminder...").foregroundStyle(.white.opacity(0.62))
+                text: $store.quickTitle,
+                prompt: Text(store.selectedFilter == .scheduled || store.selectedFilter == .today ? "Quick add for today..." : "Quick add reminder...").foregroundStyle(.white.opacity(0.62))
             )
             .textFieldStyle(.plain)
             .font(.system(size: 12))
@@ -232,7 +253,7 @@ struct RemindersModuleView: View {
                 submitNewReminder()
             }
 
-            if !newReminderTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if !store.quickTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Button {
                     submitNewReminder()
                 } label: {
@@ -252,10 +273,14 @@ struct RemindersModuleView: View {
     }
 
     private func submitNewReminder() {
-        let text = newReminderTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = store.quickTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        store.addReminder(title: text)
-        newReminderTitle = ""
+        let value = store.newReminder()
+        if case .list(let id) = store.selectedFilter, value.destination != id {
+            store.actionError = "This list is read-only. Choose another list."
+            return
+        }
+        store.actionError = store.saveReminder(value)
     }
 
     private func reminderRow(_ item: ReminderItem) -> some View {
@@ -282,34 +307,54 @@ struct RemindersModuleView: View {
             }
             .buttonStyle(.plain)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.title)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(isCompleting ? .white.opacity(0.45) : .white)
-                    .strikethrough(isCompleting)
-                    .lineLimit(1)
-
-                HStack(spacing: 6) {
-                    if let dueLabel = item.dueLabel {
-                        Text(dueLabel)
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(item.isOverdue ? Color.red : Color.white.opacity(0.6))
-                    }
-
-                    if item.dueLabel != nil {
-                        Text("•")
-                            .font(.system(size: 9))
-                            .foregroundStyle(.white.opacity(0.62))
-                    }
-
-                    Text(item.listTitle)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.white.opacity(0.62))
+            Button { store.editReminder(item.id) } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(isCompleting ? .white.opacity(0.45) : .white)
+                        .strikethrough(isCompleting)
                         .lineLimit(1)
-                }
-            }
 
-            Spacer(minLength: 4)
+                    HStack(spacing: 6) {
+                        if item.repeats {
+                            Image(systemName: "repeat").font(.caption).foregroundStyle(.white.opacity(0.7))
+                                .help("Repeating reminder")
+                        }
+                        if let dueLabel = item.dueLabel {
+                            Text(dueLabel)
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(item.isOverdue ? Color.red : Color.white.opacity(0.6))
+                        }
+
+                        if item.dueLabel != nil {
+                            Text("•")
+                                .font(.system(size: 9))
+                                .foregroundStyle(.white.opacity(0.62))
+                        }
+
+                        Text(item.listTitle)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.white.opacity(0.62))
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!item.editable || isCompleting)
+            .help(item.editable ? "Edit reminder" : "Read-only reminder")
+
+            if item.priority > 0 {
+                Text(item.priority < 5 ? "!!!" : item.priority == 5 ? "!!" : "!")
+                    .foregroundStyle(.orange).font(.caption.bold())
+            }
+            if item.editable {
+                Button { store.editReminder(item.id) } label: {
+                    Image(systemName: "pencil").frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain).help("Edit reminder")
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)

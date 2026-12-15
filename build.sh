@@ -11,7 +11,14 @@ SPEECH_ASSETS="${CLEAR_ENGLISH_ASSETS:-$PROJECT_DIR/../Clear English/.speech-ass
 SPEECH_LIBS="$SPEECH_ASSETS/sherpa-onnx-v1.13.3-osx-arm64-shared-lib/lib"
 SPEECH_MODEL="$SPEECH_ASSETS/kokoro-multi-lang-v1_0"
 
-if [ ! -f "$SPEECH_LIBS/libsherpa-onnx-c-api.dylib" ] || [ ! -f "$SPEECH_MODEL/model.onnx" ]; then
+# Reuse the installed voice pack when the sibling project has moved.
+if [ -z "${CLEAR_ENGLISH_ASSETS:-}" ] && [ ! -d "$SPEECH_ASSETS" ] && [ -d "/Applications/NotchDock.app" ]; then
+    SPEECH_LIBS="/Applications/NotchDock.app/Contents/Frameworks"
+    SPEECH_MODEL="/Applications/NotchDock.app/Contents/Resources/British Voices"
+fi
+export NOTCHDOCK_SPEECH_LIBS="$SPEECH_LIBS"
+
+if [ ! -f "$SPEECH_LIBS/libsherpa-onnx-c-api.dylib" ] || [ ! -f "$SPEECH_LIBS/libonnxruntime.1.24.4.dylib" ] || [ ! -f "$SPEECH_MODEL/model.onnx" ]; then
     echo "Error: Clear English speech assets not found at: $SPEECH_ASSETS" >&2
     exit 1
 fi

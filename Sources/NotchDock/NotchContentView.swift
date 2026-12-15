@@ -14,7 +14,10 @@ struct NotchContentView: View {
     let onQuit: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var selectedModule: NotchModule = .calendar
+    @AppStorage("startTab") private var startTab = NotchModule.today.rawValue
+    @AppStorage("hoverSpeed") private var hoverSpeed = "Standard"
+    @State private var selectedModule = NotchModule(rawValue: UserDefaults.standard.string(forKey: "startTab") ?? "") ?? .today
+    @State private var capture = ""
 
     private var metrics: NotchLayoutMetrics { hoverController.metrics }
     private var isExpanded: Bool { hoverController.isExpanded }
@@ -55,7 +58,7 @@ struct NotchContentView: View {
                     let handled = shelfStore.handleDrop(providers: providers)
                     if handled {
                         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
-                            selectedModule = .shelf
+                            show(.shelf)
                         }
                     }
                     return handled
@@ -69,7 +72,7 @@ struct NotchContentView: View {
         .onChange(of: hoverController.requestedModule) { _, requested in
             guard let requested else { return }
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
-                selectedModule = requested
+                show(requested)
             }
             hoverController.requestedModule = nil
         }
@@ -182,7 +185,7 @@ struct NotchContentView: View {
 
         return HStack(spacing: 0) {
             // Left wing: modular tabs
-            HStack(spacing: 3) {
+            HStack(spacing: metrics.notchWidth > 245 ? 0 : 3) {
                 ForEach(NotchModule.allCases) { module in
                     moduleTabButton(module)
                 }
@@ -195,7 +198,7 @@ struct NotchContentView: View {
 
             // Right wing: utility controls
             HStack(spacing: 6) {
-                Text(selectedModule.title)
+                Text(hoverController.searching ? "Search" : selectedModule.title)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(selectedModule.tint)
                     .lineLimit(1)
@@ -204,10 +207,21 @@ struct NotchContentView: View {
                 Divider().frame(height: 14).background(.white.opacity(0.14)).padding(.trailing, 5)
 
                 Button {
+                    hoverController.searching.toggle()
+                    if hoverController.searching { NSApp.windows.first(where: { $0 is NotchPanel })?.makeKey() }
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(hoverController.searching ? .black : .white)
+                        .frame(width: 27, height: 27)
+                        .background(hoverController.searching ? Color.white : .white.opacity(0.08), in: Circle())
+                }
+                .buttonStyle(DrawerButtonStyle())
+                .help("Search NotchDock (⇧⌘F)")
+
+                Button {
                     calendarStore.refreshAuthorizationStatus()
-                    calendarStore.reloadEvents()
                     remindersStore.refreshAuthorizationStatus()
-                    remindersStore.reloadReminders()
                     shelfStore.pruneMissingFiles()
                     musicStore.refresh()
                 } label: {
@@ -236,6 +250,13 @@ struct NotchContentView: View {
                 .help(hoverController.isPinned ? "Unpin Drawer" : "Keep Drawer Open")
 
                 Menu {
+                    Picker("Start on launch", selection: $startTab) {
+                        ForEach(NotchModule.allCases) { Text($0.title).tag($0.rawValue) }
+                    }
+                    Picker("Hover speed", selection: $hoverSpeed) {
+                        ForEach(["Fast", "Standard", "Relaxed"], id: \.self) { Text($0) }
+                    }
+                    Divider()
                     Button("Open Apple Calendar") {
                         calendarStore.openAppleCalendarApp()
                     }
@@ -247,9 +268,7 @@ struct NotchContentView: View {
                     }
                     Button("Refresh All") {
                         calendarStore.refreshAuthorizationStatus()
-                        calendarStore.reloadEvents()
                         remindersStore.refreshAuthorizationStatus()
-                        remindersStore.reloadReminders()
                         shelfStore.pruneMissingFiles()
                         musicStore.refresh()
                     }
@@ -299,10 +318,10 @@ struct NotchContentView: View {
     }
 
     private func moduleTabButton(_ module: NotchModule) -> some View {
-        let selected = selectedModule == module
+        let selected = selectedModule == module && !hoverController.searching
         return Button {
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
-                selectedModule = module
+                show(module)
             }
         } label: {
             Image(systemName: module.systemImage)
@@ -321,12 +340,30 @@ struct NotchContentView: View {
         .buttonStyle(DrawerButtonStyle())
         .accessibilityLabel(module.title)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(module.title)
+        .help(module.title + " (⌘" + String((NotchModule.allCases.firstIndex(of: module) ?? 0) + 1) + ")")
+    }
+
+    private func show(_ module: NotchModule) {
+        hoverController.searching = false
+        selectedModule = module
     }
 
     @ViewBuilder
     private var moduleBody: some View {
+        if hoverController.searching {
+            DockSearch(calendar: calendarStore, reminders: remindersStore, notes: notesStore,
+                       shelf: shelfStore, timer: timerStore, open: show, close: { hoverController.searching = false })
+        } else {
+            selectedContent
+        }
+    }
+
+    @ViewBuilder
+    private var selectedContent: some View {
         switch selectedModule {
+        case .today:
+            TodayView(calendar: calendarStore, reminders: remindersStore, timer: timerStore,
+                      music: musicStore, notes: notesStore, capture: $capture, open: show)
         case .calendar:
             CalendarModuleView(store: calendarStore)
         case .reminders:

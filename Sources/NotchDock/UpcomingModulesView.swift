@@ -1,6 +1,7 @@
 import SwiftUI
 
 enum NotchModule: String, CaseIterable, Identifiable {
+    case today
     case calendar
     case reminders
     case notes
@@ -13,6 +14,7 @@ enum NotchModule: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .today: return "Today"
         case .calendar: return "Calendar"
         case .reminders: return "Reminders"
         case .notes: return "Notes"
@@ -25,6 +27,7 @@ enum NotchModule: String, CaseIterable, Identifiable {
 
     var systemImage: String {
         switch self {
+        case .today: return "square.grid.2x2.fill"
         case .calendar: return "calendar"
         case .reminders: return "checklist"
         case .notes: return "note.text"
@@ -78,6 +81,7 @@ struct UpcomingModulePlaceholderView: View {
 
     private var descriptionText: String {
         switch module {
+        case .today: return "Your day at a glance."
         case .calendar:
             return "View your month grid and upcoming schedule."
         case .reminders:

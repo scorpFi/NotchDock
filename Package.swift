@@ -3,7 +3,7 @@ import Foundation
 import PackageDescription
 
 let packageDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-let speechLibDir = packageDir
+let speechLibDir = ProcessInfo.processInfo.environment["NOTCHDOCK_SPEECH_LIBS"] ?? packageDir
     .deletingLastPathComponent()
     .appendingPathComponent("Clear English/.speech-assets/sherpa-onnx-v1.13.3-osx-arm64-shared-lib/lib")
     .path
@@ -35,7 +35,7 @@ let package = Package(
                 .unsafeFlags([
                     "-L", speechLibDir,
                     "-lsherpa-onnx-c-api",
-                    "-lonnxruntime",
+                    "-Xlinker", speechLibDir + "/libonnxruntime.1.24.4.dylib",
                     "-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"
                 ])
             ]

@@ -47,7 +47,61 @@ final class TimerStore: ObservableObject {
     @Published private(set) var didFinish: Bool = false
     @Published private(set) var completedFocusSessions: Int = 0
 
+    private struct Snapshot: Codable {
+        let mode: String
+        let total: Int
+        let remaining: Int
+        let deadline: Date?
+        let paused: Bool
+        let day: Date
+        let sessions: Int
+    }
+
+    private let defaults: UserDefaults
+    private let key = "NotchDock.focus.v1"
+    private var sessionDay = Calendar.current.startOfDay(for: Date())
     private var endDate: Date?
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        guard let data = defaults.data(forKey: key),
+              let state = try? JSONDecoder().decode(Snapshot.self, from: data),
+              let savedMode = TimerMode(rawValue: state.mode),
+              (1...10800).contains(state.total), (0...state.total).contains(state.remaining) else { return }
+        mode = savedMode
+        totalSeconds = state.total
+        remainingSeconds = state.remaining
+        isPaused = state.paused
+        if Calendar.current.isDateInToday(state.day) { completedFocusSessions = state.sessions }
+        if let deadline = state.deadline {
+            if deadline > Date() {
+                endDate = deadline
+                isRunning = true
+                updateRemainingFromClock()
+                startTicker()
+            } else {
+                if mode == .focus && Calendar.current.isDateInToday(deadline) { completedFocusSessions += 1 }
+                remainingSeconds = totalSeconds
+                persist()
+            }
+        }
+    }
+
+    func refreshDay() {
+        guard !Calendar.current.isDateInToday(sessionDay) else { return }
+        sessionDay = Calendar.current.startOfDay(for: Date())
+        completedFocusSessions = 0
+        persist()
+    }
+
+    // Save the deadline only on user actions and transitions, never on each tick.
+    private func persist() {
+        let state = Snapshot(mode: mode.rawValue, total: totalSeconds,
+                             remaining: didFinish ? totalSeconds : remainingSeconds,
+                             deadline: endDate, paused: isPaused, day: sessionDay, sessions: completedFocusSessions)
+        if let data = try? JSONEncoder().encode(state) { defaults.set(data, forKey: key) }
+    }
+
     private var tickTimer: Timer?
     private var finishResetWorkItem: DispatchWorkItem?
 
@@ -76,6 +130,7 @@ final class TimerStore: ObservableObject {
     }
 
     func selectPreset(_ preset: TimerPreset) {
+        defer { persist() }
         stopTicker()
         finishResetWorkItem?.cancel()
         didFinish = false
@@ -94,6 +149,7 @@ final class TimerStore: ObservableObject {
     }
 
     func start() {
+        defer { persist() }
         finishResetWorkItem?.cancel()
         didFinish = false
         isPaused = false
@@ -106,6 +162,7 @@ final class TimerStore: ObservableObject {
     }
 
     func pause() {
+        defer { persist() }
         guard isRunning else { return }
         handleTick()
         guard isRunning else { return }
@@ -114,6 +171,7 @@ final class TimerStore: ObservableObject {
     }
 
     func reset() {
+        defer { persist() }
         stopTicker()
         finishResetWorkItem?.cancel()
         didFinish = false
@@ -122,6 +180,7 @@ final class TimerStore: ObservableObject {
     }
 
     func adjustMinutes(by delta: Int) {
+        defer { persist() }
         if isRunning {
             handleTick()
             guard isRunning else { return }
@@ -175,12 +234,15 @@ final class TimerStore: ObservableObject {
     }
 
     private func completeSession() {
+        let completedToday = endDate.map { Calendar.current.isDateInToday($0) } ?? false
+        refreshDay()
         stopTicker()
         remainingSeconds = 0
         didFinish = true
-        if mode == .focus {
+        if mode == .focus && completedToday {
             completedFocusSessions += 1
         }
+        persist()
         NSSound(named: NSSound.Name("Glass"))?.play()
 
         finishResetWorkItem?.cancel()

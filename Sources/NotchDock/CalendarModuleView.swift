@@ -7,6 +7,15 @@ struct CalendarModuleView: View {
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 7)
 
     var body: some View {
+        if store.authState == .authorized, let draft = $store.draft.activeEditor {
+            ScheduleEditor(module: .calendar, draft: draft, destinations: store.destinations,
+                           cancel: { store.draft = nil }, save: store.saveEvent)
+        } else {
+            overview
+        }
+    }
+
+    private var overview: some View {
         HStack(spacing: 16) {
             monthGridSection
                 .frame(width: 244)
@@ -150,6 +159,20 @@ struct CalendarModuleView: View {
 
                 Spacer()
 
+                if store.authState == .authorized {
+                    Button {
+                        store.actionError = nil
+                        store.newEvent()
+                    } label: {
+                        Label("New event", systemImage: "plus")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(NotchModule.calendar.tint, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 Button {
                     store.openAppleCalendarApp()
                 } label: {
@@ -167,7 +190,7 @@ struct CalendarModuleView: View {
             case .notDetermined:
                 permissionCard(
                     title: "Connect Apple Calendar",
-                    subtitle: "Grant access to view your iCloud, Google, and Exchange events right from the notch.",
+                    subtitle: "Grant access to view, add and edit events right from the notch.",
                     buttonTitle: "Allow Calendar Access",
                     action: { store.requestAccess() }
                 )
@@ -181,20 +204,18 @@ struct CalendarModuleView: View {
                 )
 
             case .authorized:
+                if let error = store.actionError {
+                    Button(error + "  ×") { store.actionError = nil }
+                        .buttonStyle(.plain).font(.caption).foregroundStyle(.orange).lineLimit(2)
+                }
                 if store.selectedDayEvents.isEmpty {
                     DrawerEmptyState(
                         symbol: "calendar.badge.checkmark", tint: NotchModule.calendar.tint,
-                        title: "No events scheduled", detail: "Choose another day to see its events."
+                        title: "No events scheduled", detail: "Use New event to add one here."
                     )
                 } else {
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(spacing: 7) {
-                            ForEach(store.selectedDayEvents) { event in
-                                eventRow(event)
-                            }
-                        }
-                        .padding(.trailing, 2)
-                    }
+                    ScheduleList(items: store.selectedDayEvents, canEdit: { $0.editID != nil },
+                                 edit: store.editEvent, row: eventRow)
                 }
             }
         }
@@ -238,6 +259,12 @@ struct CalendarModuleView: View {
 
             Spacer(minLength: 4)
 
+            if event.editID != nil {
+                Button { store.editEvent(event) } label: {
+                    Image(systemName: "pencil").frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain).help("Edit event")
+            }
             if let meetingURL = event.meetingURL {
                 Button {
                     NSWorkspace.shared.open(meetingURL)

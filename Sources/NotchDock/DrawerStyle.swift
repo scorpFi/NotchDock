@@ -3,6 +3,7 @@ import SwiftUI
 extension NotchModule {
     var tint: Color {
         switch self {
+        case .today: Color(red: 0.62, green: 0.88, blue: 0.99)
         case .calendar: Color(red: 1, green: 0.43, blue: 0.42)
         case .reminders: Color(red: 0.36, green: 0.71, blue: 1)
         case .notes: Color(red: 1, green: 0.83, blue: 0.35)

@@ -11,6 +11,7 @@ enum CalendarAuthState: Equatable {
 
 struct CalendarEventItem: Identifiable, Hashable, Sendable {
     let id: String
+    let editID: String?
     let title: String
     let startDate: Date
     let endDate: Date
@@ -42,9 +43,81 @@ final class CalendarStore: ObservableObject {
     @Published private(set) var authState: CalendarAuthState = .notDetermined
     @Published var selectedDate: Date = Date()
     @Published var displayedMonth: Date = Date()
+    struct SearchEntry {
+        let title: String
+        let location: String
+        let date: Date
+    }
+    private(set) var monthIndex: [SearchEntry] = []
+    @Published private(set) var todayEvents: [CalendarEventItem] = []
     @Published private(set) var selectedDayEvents: [CalendarEventItem] = []
     @Published private(set) var monthEventDots: [Date: [Color]] = [:]
     @Published private(set) var isLoading: Bool = false
+
+    @Published var draft: ScheduleDraft?
+    @Published var actionError: String?
+    var destinations: [ScheduleDestination] { eventStore.destinations(for: .event) }
+
+    private static func canEdit(_ event: EKEvent) -> Bool {
+        // EventKit can populate occurrenceDate even for a one-off event.
+        event.calendar.allowsContentModifications && !event.hasAttendees &&
+            !event.hasRecurrenceRules && !event.isDetached
+    }
+
+    func newEvent() {
+        let now = Date()
+        let hour = calendar.isDateInToday(selectedDate) ? min(23, calendar.component(.hour, from: now) + 1) : 9
+        let start = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: selectedDate) ?? selectedDate
+        let target = eventStore.defaultCalendarForNewEvents?.calendarIdentifier
+        let choices = destinations
+        draft = ScheduleDraft(destination: choices.first { $0.id == target }?.id ?? choices.first?.id ?? "",
+                              date: start, end: start.addingTimeInterval(3600), timed: true)
+    }
+
+    func editEvent(_ item: CalendarEventItem) {
+        guard let id = item.editID, let event = eventStore.event(withIdentifier: id),
+              Self.canEdit(event) else {
+            actionError = "Event unavailable. Refresh your calendar."
+            return
+        }
+        draft = ScheduleDraft(id: id, modified: event.lastModifiedDate, title: event.title ?? "",
+                              notes: event.notes ?? "", destination: event.calendar.calendarIdentifier,
+                              date: event.startDate, end: event.isAllDay ? event.endDate.addingTimeInterval(-1) : event.endDate,
+                              timed: !event.isAllDay, location: event.location ?? "")
+    }
+
+    func saveEvent(_ value: ScheduleDraft) -> String? {
+        guard authState == .authorized, !value.cleanTitle.isEmpty, let interval = value.eventInterval,
+              let target = eventStore.calendar(withIdentifier: value.destination),
+              target.allowsContentModifications else { return "Check the calendar, title and times." }
+        let event: EKEvent
+        if let id = value.id {
+            guard let current = eventStore.event(withIdentifier: id), Self.canEdit(current),
+                  current.calendar.calendarIdentifier == value.destination,
+                  current.lastModifiedDate == value.modified else { return "Event changed. Reopen it to edit." }
+            event = current
+        } else {
+            event = EKEvent(eventStore: eventStore)
+            event.calendar = target
+        }
+        event.title = value.cleanTitle
+        if (event.location ?? "") != value.location { event.location = value.location }
+        event.notes = value.notes.isEmpty ? nil : value.notes
+        event.isAllDay = !value.timed
+        event.startDate = interval.start
+        event.endDate = interval.end
+        do {
+            try eventStore.save(event, span: .thisEvent, commit: true)
+            actionError = nil
+            draft = nil
+            selectDate(interval.start)
+            reloadEvents()
+            return nil
+        } catch {
+            event.rollback()
+            return error.localizedDescription
+        }
+    }
 
     private let eventStore: EKEventStore
     private let calendar = Calendar.current
@@ -74,7 +147,6 @@ final class CalendarStore: ObservableObject {
         switch status {
         case .fullAccess, .authorized:
             authState = .authorized
-            reloadEvents()
         case .notDetermined:
             authState = .notDetermined
         case .denied, .restricted, .writeOnly:
@@ -82,6 +154,7 @@ final class CalendarStore: ObservableObject {
         @unknown default:
             authState = .denied
         }
+        reloadEvents()
     }
 
     func requestAccess() {
@@ -136,8 +209,10 @@ final class CalendarStore: ObservableObject {
         let monthStart = Self.startOfMonth(for: day, calendar: calendar)
         if monthStart != displayedMonth {
             displayedMonth = monthStart
+            if authState == .authorized { reloadMonthDots() }
         }
-        reloadEvents()
+        guard authState == .authorized else { return }
+        selectedDayEvents = calendar.isDateInToday(day) ? todayEvents : events(on: day)
     }
 
     func goToToday() {
@@ -146,25 +221,27 @@ final class CalendarStore: ObservableObject {
 
     func shiftMonth(by offset: Int) {
         guard let next = calendar.date(byAdding: .month, value: offset, to: displayedMonth) else { return }
-        displayedMonth = Self.startOfMonth(for: next, calendar: calendar)
-        reloadMonthDots()
+        selectDate(next)
     }
 
     func reloadEvents() {
         guard authState == .authorized else {
+            monthIndex = []
+            todayEvents = []
             selectedDayEvents = []
             monthEventDots = [:]
             return
         }
         isLoading = true
-        reloadSelectedDayEvents()
+        selectedDayEvents = events(on: selectedDate)
+        todayEvents = calendar.isDateInToday(selectedDate) ? selectedDayEvents : events(on: Date())
         reloadMonthDots()
         isLoading = false
     }
 
-    private func reloadSelectedDayEvents() {
-        let dayStart = calendar.startOfDay(for: selectedDate)
-        guard let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) else { return }
+    private func events(on date: Date) -> [CalendarEventItem] {
+        let dayStart = calendar.startOfDay(for: date)
+        guard let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) else { return [] }
 
         let predicate = eventStore.predicateForEvents(withStart: dayStart, end: dayEnd, calendars: nil)
         let ekEvents = eventStore.events(matching: predicate)
@@ -175,7 +252,7 @@ final class CalendarStore: ObservableObject {
                 return lhs.startDate < rhs.startDate
             }
 
-        selectedDayEvents = ekEvents.map { Self.makeItem(from: $0) }
+        return ekEvents.map { Self.makeItem(from: $0) }
     }
 
     private func reloadMonthDots() {
@@ -188,18 +265,19 @@ final class CalendarStore: ObservableObject {
         let predicate = eventStore.predicateForEvents(withStart: rangeStart, end: rangeEnd, calendars: nil)
         let ekEvents = eventStore.events(matching: predicate)
 
+        monthIndex = ekEvents.map {
+            SearchEntry(title: $0.title ?? "Untitled", location: $0.location ?? "", date: $0.startDate)
+        }.sorted { $0.date < $1.date }
+
         var dotsByDay: [Date: [Color]] = [:]
         for event in ekEvents {
             let color = Self.swiftUIColor(from: event.calendar.cgColor)
             let startDay = calendar.startOfDay(for: event.startDate)
-            let rawEnd = event.isAllDay
-                ? calendar.startOfDay(for: event.endDate)
-                : calendar.startOfDay(for: event.endDate.addingTimeInterval(-1))
+            let rawEnd = calendar.startOfDay(for: event.endDate.addingTimeInterval(-1))
             let endDay = max(startDay, rawEnd)
 
-            var cursor = startDay
-            var safetyCounter = 0
-            while cursor <= endDay && safetyCounter < 45 {
+            var cursor = max(startDay, rangeStart)
+            while cursor <= endDay && cursor < rangeEnd {
                 var list = dotsByDay[cursor] ?? []
                 if list.count < 3 {
                     list.append(color)
@@ -207,7 +285,6 @@ final class CalendarStore: ObservableObject {
                 }
                 guard let nextDay = calendar.date(byAdding: .day, value: 1, to: cursor) else { break }
                 cursor = nextDay
-                safetyCounter += 1
             }
         }
         monthEventDots = dotsByDay
@@ -219,6 +296,7 @@ final class CalendarStore: ObservableObject {
         let stableID = "\(event.eventIdentifier ?? UUID().uuidString)-\(event.startDate.timeIntervalSince1970)"
         return CalendarEventItem(
             id: stableID,
+            editID: canEdit(event) ? event.eventIdentifier : nil,
             title: event.title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
                 ? event.title!
                 : "Untitled Event",

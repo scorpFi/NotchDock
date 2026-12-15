@@ -6,13 +6,20 @@ final class HoverController: ObservableObject {
     @Published private(set) var isExpanded: Bool = false
     @Published var isPinned: Bool = false
     @Published private(set) var metrics: NotchLayoutMetrics
+    @Published var searching = false
     @Published var requestedModule: NotchModule?
 
     var onMetricsChanged: ((NotchLayoutMetrics) -> Void)?
     var onExpansionChanged: ((Bool) -> Void)?
     var isEditingText: (() -> Bool)?
 
-    private let openDelay: TimeInterval = 0.28
+    private var openDelay: TimeInterval {
+        switch UserDefaults.standard.string(forKey: "hoverSpeed") {
+        case "Fast": return 0.12
+        case "Relaxed": return 0.5
+        default: return 0.28
+        }
+    }
     private let closeDelay: TimeInterval = 0.28
 
     private var waitingForTriggerExit = false
@@ -71,7 +78,20 @@ final class HoverController: ObservableObject {
         }
 
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
-            if event.keyCode == 53, let self, self.isExpanded, NSApp.modalWindow == nil {
+            guard let self, self.isExpanded, NSApp.modalWindow == nil else { return event }
+            let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+            let key = event.charactersIgnoringModifiers?.lowercased()
+            if modifiers == [.command, .shift], key == "f" {
+                self.searching.toggle()
+                return nil
+            }
+            if modifiers == .command, let key, let index = Int(key), (1...NotchModule.allCases.count).contains(index) {
+                self.searching = false
+                self.requestedModule = NotchModule.allCases[index - 1]
+                return nil
+            }
+            if event.keyCode == 53 {
+                if self.searching { self.searching = false; return nil }
                 self.isPinned = false
                 self.collapseImmediately()
                 return nil
@@ -134,6 +154,7 @@ final class HoverController: ObservableObject {
     }
 
     func collapseImmediately() {
+        searching = false
         cancelPendingTransitions()
         waitingForDrawerEntry = false
         waitingForTriggerExit = metrics.triggerRect.contains(NSEvent.mouseLocation)
@@ -245,7 +266,7 @@ final class HoverController: ObservableObject {
 
     private func setExpanded(_ expanded: Bool) {
         guard isExpanded != expanded else { return }
-        if expanded { waitingForTriggerExit = false }
+        if expanded { waitingForTriggerExit = false } else { searching = false }
         isExpanded = expanded
         onExpansionChanged?(expanded)
     }

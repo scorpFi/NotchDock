@@ -29,13 +29,13 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>NotchDock reads your calendars to display your upcoming schedule in the top notch drawer.</string>
+    <string>NotchDock lets you view, create and edit calendar events in the notch drawer.</string>
     <key>NSCalendarsUsageDescription</key>
-    <string>NotchDock reads your calendars to display your upcoming schedule in the top notch drawer.</string>
+    <string>NotchDock lets you view, create and edit calendar events in the notch drawer.</string>
     <key>NSRemindersFullAccessUsageDescription</key>
-    <string>NotchDock reads and updates your reminders so you can view, complete, and add tasks from the top notch drawer.</string>
+    <string>NotchDock reads and updates your reminders so you can view, add, edit and complete tasks from the top notch drawer.</string>
     <key>NSRemindersUsageDescription</key>
-    <string>NotchDock reads and updates your reminders so you can view, complete, and add tasks from the top notch drawer.</string>
+    <string>NotchDock reads and updates your reminders so you can view, add, edit and complete tasks from the top notch drawer.</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>NotchDock connects to your browser to show and control YouTube and YouTube Music playback in the top notch drawer.</string>
 </dict>

@@ -242,17 +242,30 @@ final class NotesStore: ObservableObject {
         }
     }
 
+    // Capture without changing the open note or its search filter.
+    func capture(_ body: String) -> Bool {
+        let next = [QuickNote(body: body)] + notes
+        guard write(next) else { return false }
+        notes = next
+        return true
+    }
+
     private func persistNow() {
+        _ = write(notes)
+    }
+
+    private func write(_ contents: [QuickNote]) -> Bool {
         do {
             let dir = storageURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             encoder.dateEncodingStrategy = .iso8601
-            let data = try encoder.encode(notes)
+            let data = try encoder.encode(contents)
             try data.write(to: storageURL, options: .atomic)
+            return true
         } catch {
-            // Keep in-memory state if disk write fails
+            return false
         }
     }
 }

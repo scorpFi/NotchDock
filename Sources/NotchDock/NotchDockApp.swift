@@ -35,6 +35,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupHoverCallbacks()
 
         hoverController.start()
+        NotificationCenter.default.addObserver(self, selector: #selector(dayChanged),
+                                               name: .NSCalendarDayChanged, object: nil)
         if CommandLine.arguments.contains("--pin-drawer") {
             hoverController.isPinned = true
             hoverController.toggleManual()
@@ -132,17 +134,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hoverController.onExpansionChanged = { [weak self] isExpanded in
             guard let self, let panel = self.panel else { return }
             panel.ignoresMouseEvents = !isExpanded
+            self.musicStore.drawerVisible = isExpanded
             if isExpanded {
                 panel.setFrame(self.hoverController.metrics.windowFrame, display: false)
                 panel.orderFrontRegardless()
+                self.timerStore.refreshDay()
                 self.calendarStore.refreshAuthorizationStatus()
-                if self.calendarStore.authState == .authorized {
-                    self.calendarStore.reloadEvents()
-                }
                 self.remindersStore.refreshAuthorizationStatus()
-                if self.remindersStore.authState == .authorized {
-                    self.remindersStore.reloadReminders()
-                }
                 self.shelfStore.pruneMissingFiles()
                 self.musicStore.refresh()
             } else {
@@ -164,6 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let menu = NSMenu()
         menu.addItem(withTitle: "Toggle Notch Drawer", action: #selector(toggleDrawer), keyEquivalent: "")
+        menu.addItem(withTitle: "Search NotchDock…", action: #selector(showSearch), keyEquivalent: "")
         menu.addItem(withTitle: "Refresh Calendars", action: #selector(refreshCalendars), keyEquivalent: "r")
         menu.addItem(withTitle: "Open Apple Calendar", action: #selector(openCalendarApp), keyEquivalent: "")
         menu.addItem(withTitle: "Open Apple Reminders", action: #selector(openRemindersApp), keyEquivalent: "")
@@ -184,15 +183,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.statusItem = item
     }
 
+    @objc private func dayChanged() {
+        timerStore.refreshDay()
+        calendarStore.reloadEvents()
+        remindersStore.reloadReminders()
+    }
+
     @objc private func toggleDrawer() {
         hoverController.toggleManual()
     }
 
+    @objc private func showSearch() {
+        if !hoverController.isExpanded { hoverController.toggleManual() }
+        panel?.makeKey()
+        hoverController.searching = true
+    }
+
     @objc private func refreshCalendars() {
         calendarStore.refreshAuthorizationStatus()
-        calendarStore.reloadEvents()
         remindersStore.refreshAuthorizationStatus()
-        remindersStore.reloadReminders()
     }
 
     @objc private func openCalendarApp() {

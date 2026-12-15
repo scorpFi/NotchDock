@@ -294,11 +294,11 @@ final class MusicStore: ObservableObject {
         tickTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                if let track = self.nowPlaying {
+                if self.drawerVisible, let track = self.nowPlaying {
                     self.currentTime = track.currentElapsed()
                 }
                 self.refreshCounter += 1
-                if self.refreshCounter >= 2 {
+                if self.refreshCounter >= (self.drawerVisible ? 2 : 15) {
                     self.refreshCounter = 0
                     self.refresh()
                 }
@@ -310,6 +310,8 @@ final class MusicStore: ObservableObject {
 
         refresh()
     }
+
+    var drawerVisible = false
 
     func refresh() {
         guard !isFetching else { return }
