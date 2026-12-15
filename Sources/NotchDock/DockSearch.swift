@@ -89,14 +89,14 @@ struct DockSearch: View {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").foregroundStyle(NotchModule.today.tint)
                 TextField("Search", text: $query, prompt: Text("Find actions, notes, reminders, files or events in the displayed month…").foregroundStyle(.white.opacity(0.6)))
-                    .font(.system(size: 15)).textFieldStyle(.plain).focused($focused)
+                    .font(.drawerHeading).textFieldStyle(.plain).focused($focused)
                     .onSubmit { if results.indices.contains(index) { results[index].run() } }
                     .onChange(of: query) { index = 0 }
                     .onKeyPress(.downArrow) { index = min(index + 1, max(0, results.count-1)); return .handled }
                     .onKeyPress(.upArrow) { index = max(0, index-1); return .handled }
-                Button("Esc", action: close)
-                    .font(.system(size: 11)).padding(.horizontal, 7).padding(.vertical, 3)
-                    .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
+                Button(action: close) {
+                    Text("Esc").drawerPill(.compact).background(.white.opacity(0.1), in: Capsule())
+                }
             }
             .padding(.horizontal, 12).frame(height: 42)
             .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 11))
@@ -110,9 +110,9 @@ struct DockSearch: View {
                                 Button(action: result.run) {
                                     HStack(spacing: 10) {
                                         Image(systemName: result.module.systemImage).foregroundStyle(result.module.tint).frame(width: 22)
-                                        Text(result.title).lineLimit(1)
+                                        Text(result.title).font(.drawerLabel).lineLimit(1)
                                         Spacer()
-                                        Text(result.detail).font(.caption).foregroundStyle(.white.opacity(0.68)).lineLimit(1)
+                                        Text(result.detail).font(.drawerCaption).foregroundStyle(.white.opacity(0.68)).lineLimit(1)
                                         Image(systemName: "return").opacity(offset == index ? 1 : 0)
                                     }
                                     .padding(.horizontal, 12).frame(height: 33)

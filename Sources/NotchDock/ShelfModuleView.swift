@@ -36,7 +36,7 @@ struct ShelfModuleView: View {
                                     .font(.system(size: 24, weight: .semibold))
                                     .foregroundStyle(.white)
                                 Text("Drop to save on shelf")
-                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .font(.drawerLabel)
                                     .foregroundStyle(.white)
                             }
                         }
@@ -60,12 +60,12 @@ struct ShelfModuleView: View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
                 Text("Drop Shelf")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.drawerHeading)
                     .foregroundStyle(.white)
                 Text(store.items.isEmpty
                     ? "Saved files stay here until you remove them"
                     : "\(store.items.count) \(store.items.count == 1 ? "file" : "files") saved (drag out anytime)")
-                    .font(.system(size: 11))
+                    .font(.drawerCaption)
                     .foregroundStyle(.white.opacity(0.62))
             }
 
@@ -76,13 +76,10 @@ struct ShelfModuleView: View {
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "plus")
-                        .font(.system(size: 10.5, weight: .bold))
-                    Text("Add File")
-                        .font(.system(size: 11, weight: .semibold))
+                    Text("Add file")
                 }
                 .foregroundStyle(.black)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
+                .drawerPill()
                 .background(Color.white, in: Capsule())
             }
             .buttonStyle(.plain)
@@ -96,11 +93,9 @@ struct ShelfModuleView: View {
                         armClearConfirmation()
                     }
                 } label: {
-                    Text(isConfirmingClear ? "Confirm Clear" : "Clear")
-                        .font(.system(size: 11, weight: isConfirmingClear ? .semibold : .medium))
+                    Text(isConfirmingClear ? "Confirm clear" : "Clear")
                         .foregroundStyle(isConfirmingClear ? .white : .white.opacity(0.75))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
+                        .drawerPill()
                         .background(
                             isConfirmingClear ? Color.red.opacity(0.75) : Color.white.opacity(0.08),
                             in: Capsule()
@@ -145,11 +140,11 @@ struct ShelfModuleView: View {
             }
 
             Text("Drop files onto the notch")
-                .font(.system(size: 13.5, weight: .semibold))
+                .font(.drawerHeading)
                 .foregroundStyle(.white.opacity(0.88))
 
             Text("Files stay saved here permanently until you remove them. Drag them out anytime into Finder, email, or a browser.")
-                .font(.system(size: 11.5))
+                .font(.drawerBody)
                 .foregroundStyle(.white.opacity(0.62))
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 360)
@@ -200,14 +195,14 @@ struct ShelfModuleView: View {
 
                 VStack(spacing: 2) {
                     Text(item.fileName)
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.drawerLabel)
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .truncationMode(.middle)
 
                     if !item.fileSizeLabel.isEmpty {
                         Text(item.fileSizeLabel)
-                            .font(.system(size: 9.5))
+                            .font(.drawerCaption)
                             .foregroundStyle(.white.opacity(0.62))
                     }
                 }
@@ -235,9 +230,8 @@ struct ShelfModuleView: View {
                 store.removeItem(id: item.id)
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 8.5, weight: .bold))
                     .foregroundStyle(.white.opacity(0.75))
-                    .frame(width: 18, height: 18)
+                    .drawerIcon(.compact)
                     .background(Color.black.opacity(0.65), in: Circle())
             }
             .buttonStyle(.plain)

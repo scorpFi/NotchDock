@@ -58,7 +58,7 @@ struct TodayView: View {
                     }.frame(width: 29, height: 29)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(timer.isPaused ? "Paused" : timer.didFinish ? "Finished" : timer.mode.title)
-                            .font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.7))
+                            .font(.drawerCaption).foregroundStyle(.white.opacity(0.7))
                         Text(timer.formattedRemaining).monospacedDigit().font(.system(size: 16, weight: .semibold))
                     }
                     Spacer(minLength: 0)
@@ -66,8 +66,8 @@ struct TodayView: View {
             }
             Button { timer.toggleStartPause() } label: {
                 Image(systemName: timer.isRunning ? "pause.fill" : "play.fill")
-                    .font(.system(size: 12, weight: .bold)).foregroundStyle(.black)
-                    .frame(width: 30, height: 30).background(timer.mode.accentColor, in: Circle())
+                    .foregroundStyle(.black)
+                    .drawerIcon().background(timer.mode.accentColor, in: Circle())
             }.help(timer.isRunning ? "Pause timer" : "Start or resume timer")
         }
         .padding(.horizontal, 12).frame(height: 55)
@@ -89,15 +89,15 @@ struct TodayView: View {
                     .background(NotchModule.music.tint.opacity(0.14))
                     .clipShape(RoundedRectangle(cornerRadius: 7))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(music.nowPlaying?.title ?? "Music").font(.system(size: 12, weight: .semibold))
-                        Text(music.nowPlaying?.artist ?? "Open player").font(.system(size: 11)).foregroundStyle(.white.opacity(0.64))
+                        Text(music.nowPlaying?.title ?? "Music").font(.drawerLabel)
+                        Text(music.nowPlaying?.artist ?? "Open player").font(.drawerCaption).foregroundStyle(.white.opacity(0.64))
                     }.lineLimit(1)
                     Spacer(minLength: 0)
                 }.contentShape(Rectangle())
             }
             if let track = music.nowPlaying {
                 Button { music.togglePlayPause() } label: {
-                    Image(systemName: track.isPlaying ? "pause.fill" : "play.fill").frame(width: 26, height: 30)
+                    Image(systemName: track.isPlaying ? "pause.fill" : "play.fill").drawerIcon()
                 }.help(track.isPlaying ? "Pause music" : "Play music")
             }
         }
@@ -113,9 +113,9 @@ struct TodayView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: module.systemImage).foregroundStyle(module.tint)
-                    Text(title).font(.system(size: 14, weight: .semibold))
+                    Text(title).font(.drawerHeading)
                     if let count {
-                        Text(String(count)).font(.system(size: 11, weight: .bold)).foregroundStyle(module.tint)
+                        Text(String(count)).font(.drawerSmallLabel).foregroundStyle(module.tint)
                             .padding(.horizontal, 6).padding(.vertical, 2).background(module.tint.opacity(0.14), in: Capsule())
                     }
                 }
@@ -123,11 +123,11 @@ struct TodayView: View {
             Spacer()
             if count != nil {
                 Button(action: add) {
-                    Image(systemName: "plus").font(.system(size: 11, weight: .bold)).frame(width: 25, height: 25)
+                    Image(systemName: "plus").drawerIcon()
                         .background(.white.opacity(0.09), in: Circle())
                 }.help(module == .calendar ? "New event or resume draft" : "New reminder or resume draft")
             }
-        }.frame(height: 28)
+        }.frame(height: DrawerControl.standard.height)
     }
 
     private func showEvent(_ event: CalendarEventItem) {
@@ -162,14 +162,14 @@ struct TodayView: View {
                         Capsule().fill(event.swiftUIColor).frame(width: 3, height: 32)
                         Button { showEvent(event) } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(event.title).font(.system(size: 12, weight: .semibold))
+                                Text(event.title).font(.drawerLabel)
                                 Text((!event.isAllDay && event.startDate <= now ? "Now · " : "") + event.timeLabel)
-                                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
+                                    .font(.drawerCaption).foregroundStyle(.white.opacity(0.7))
                             }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }.help(event.title + "\n" + (event.location ?? event.calendarTitle))
                         if let url = event.meetingURL {
                             Link(destination: url) {
-                                Image(systemName: "video.fill").frame(width: 28, height: 26)
+                                Image(systemName: "video.fill").drawerIcon(.compact)
                                     .background(.white.opacity(0.1), in: Capsule())
                             }.help("Open meeting link")
                         }
@@ -191,7 +191,7 @@ struct TodayView: View {
             if !connected {
                 connect(.reminders)
             } else if let error = reminders.actionError {
-                Button(error + "  ×") { reminders.actionError = nil }.foregroundStyle(.orange).font(.caption)
+                Button(error + "  ×") { reminders.actionError = nil }.foregroundStyle(.orange).font(.drawerCaption)
             } else if due.isEmpty {
                 if reminders.isLoading { ProgressView().controlSize(.small) }
                 else { empty("checkmark.circle", "All caught up", "Nothing due today") }
@@ -200,14 +200,14 @@ struct TodayView: View {
                              edit: showReminder) { item in
                     HStack(spacing: 6) {
                         Button { reminders.completeReminder(id: item.id) } label: {
-                            Circle().stroke(item.swiftUIColor, lineWidth: 1.6).frame(width: 15, height: 15)
-                                .frame(width: 23, height: 32).contentShape(Rectangle())
+                            Circle().stroke(item.swiftUIColor, lineWidth: 1.6).frame(width: 16, height: 16)
+                                .frame(width: DrawerControl.compact.height, height: 32).contentShape(Rectangle())
                         }.help("Complete " + item.title)
                         Button { showReminder(item) } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(item.title).font(.system(size: 12, weight: .semibold))
+                                Text(item.title).font(.drawerLabel)
                                 Text((item.dueLabel ?? "") + " · " + item.listTitle)
-                                    .font(.system(size: 11)).foregroundStyle(item.isOverdue ? .orange : .white.opacity(0.7))
+                                    .font(.drawerCaption).foregroundStyle(item.isOverdue ? .orange : .white.opacity(0.7))
                             }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }.help(item.title)
                     }.frame(height: 45)
@@ -219,8 +219,8 @@ struct TodayView: View {
     private func empty(_ icon: String, _ title: String, _ detail: String) -> some View {
         VStack(spacing: 6) {
             Image(systemName: icon).font(.system(size: 22, weight: .light)).foregroundStyle(NotchModule.today.tint).padding(.bottom, 3)
-            Text(title).font(.system(size: 13, weight: .semibold))
-            Text(detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.62))
+            Text(title).font(.drawerHeading)
+            Text(detail).font(.drawerCaption).foregroundStyle(.white.opacity(0.62))
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -228,31 +228,33 @@ struct TodayView: View {
         Button { open(module) } label: {
             VStack(spacing: 10) {
                 Image(systemName: module.systemImage).font(.system(size: 22)).foregroundStyle(module.tint)
-                Text("Connect " + module.title).font(.system(size: 12, weight: .semibold))
-                    .padding(.horizontal, 12).padding(.vertical, 6).background(.white.opacity(0.1), in: Capsule())
+                Text("Connect " + module.title)
+                    .drawerPill().background(.white.opacity(0.1), in: Capsule())
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var captureBar: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let captureError { Text(captureError).font(.caption).foregroundStyle(.orange).lineLimit(2) }
+            if let captureError { Text(captureError).font(.drawerCaption).foregroundStyle(.orange).lineLimit(2) }
             HStack(spacing: 8) {
                 Image(systemName: saved == nil ? "square.and.pencil" : "checkmark.circle.fill")
                     .foregroundStyle(saved == nil ? Color.white.opacity(0.68) : .green)
                 TextField("Quick capture", text: $capture, prompt: Text(saved ?? "Jot something down…").foregroundStyle(.white.opacity(0.6)))
                     .textFieldStyle(.plain).onSubmit { saveNote() }
                     .onChange(of: capture) { captureError = nil }
-                Button("Note ↵") { saveNote() }.foregroundStyle(NotchModule.notes.tint)
+                Button(action: saveNote) { Text("Note ↵").drawerPill(.compact) }
+                    .foregroundStyle(NotchModule.notes.tint)
                     .help("Save as a local note")
                 if reminders.authState == .authorized {
                     Divider().frame(height: 14)
-                    Button("Remind today") { saveTask() }.foregroundStyle(NotchModule.reminders.tint)
+                    Button(action: saveTask) { Text("Remind today").drawerPill(.compact) }
+                        .foregroundStyle(NotchModule.reminders.tint)
                         .help("Save to the default reminders list for today")
                 }
             }
-            .font(.system(size: 12, weight: .medium))
-            .padding(.horizontal, 12).frame(height: 42)
+            .font(.drawerBody)
+            .padding(.horizontal, 12).frame(height: 36)
             .background(.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.09)))
         }
@@ -294,7 +296,7 @@ struct DayClock: View {
             DayLandscape(date: date)
             VStack(alignment: .leading, spacing: 1) {
                 Text(date, format: .dateTime.weekday(.wide).day().month(.abbreviated))
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.drawerLabel)
                 Text(date, format: .dateTime.hour().minute())
                     .font(.system(size: 34, weight: .medium, design: .rounded)).monospacedDigit()
                     .minimumScaleFactor(0.75).lineLimit(1)

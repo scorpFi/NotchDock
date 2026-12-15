@@ -1,5 +1,56 @@
 import SwiftUI
 
+// Shared by the drawer tabs. Large content such as the clock and featured word
+// keeps its own typeface and size.
+enum DrawerType {
+    static let bodySize: CGFloat = 12
+}
+
+extension Font {
+    static let drawerHeading = Font.system(size: 14, weight: .semibold)
+    static let drawerLabel = Font.system(size: DrawerType.bodySize, weight: .semibold)
+    static let drawerBody = Font.system(size: DrawerType.bodySize)
+    static let drawerCaption = Font.system(size: 11)
+    static let drawerSmallLabel = Font.system(size: 11, weight: .semibold)
+    static let drawerEyebrow = Font.system(size: 10, weight: .bold)
+}
+
+enum DrawerControl {
+    case standard, compact, transport
+
+    var height: CGFloat {
+        switch self {
+        case .standard: 28
+        case .compact: 24
+        case .transport: 40
+        }
+    }
+
+    var font: Font {
+        switch self {
+        case .standard: .drawerLabel
+        case .compact: .drawerSmallLabel
+        case .transport: .drawerHeading
+        }
+    }
+}
+
+extension View {
+    func drawerPill(_ size: DrawerControl = .standard) -> some View {
+        font(size.font)
+            .lineLimit(1)
+            .padding(.horizontal, size == .compact ? 9 : 12)
+            .frame(height: size.height)
+            .contentShape(Capsule())
+    }
+
+    func drawerIcon(_ size: DrawerControl = .standard) -> some View {
+        font(size.font)
+            .frame(width: size.height, height: size.height)
+            .contentShape(Rectangle())
+    }
+}
+
 extension NotchModule {
     var tint: Color {
         switch self {
@@ -51,8 +102,8 @@ struct DrawerEmptyState: View {
                 .frame(width: 44, height: 44)
                 .background(tint.opacity(0.12), in: Circle())
                 .padding(.bottom, 4)
-            Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-            Text(detail).font(.system(size: 12)).foregroundStyle(.white.opacity(0.65))
+            Text(title).font(.drawerHeading).foregroundStyle(.white)
+            Text(detail).font(.drawerBody).foregroundStyle(.white.opacity(0.65))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

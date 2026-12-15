@@ -127,7 +127,7 @@ final class NoteEditorController: ObservableObject {
 final class LinkTextView: NSTextView {
     var onAddLink: (() -> Void)?
 
-    static let bodyFont = NSFont.systemFont(ofSize: 12.5)
+    static let bodyFont = NSFont.systemFont(ofSize: DrawerType.bodySize)
     static let bodyColor = NSColor.white.withAlphaComponent(0.92)
 
     static var baseAttributes: [NSAttributedString.Key: Any] {

@@ -86,19 +86,26 @@ struct ScheduleEditor: View {
             HStack {
                 Image(systemName: event ? "calendar" : "checklist").foregroundStyle(module.tint)
                 Text((draft.id == nil ? "New " : "Edit ") + (event ? "event" : "reminder"))
-                    .font(.headline)
+                    .font(.drawerHeading)
                 Spacer()
-                Button("Cancel", action: cancel)
-                Button(draft.repeatingReminder ? "Save series" : draft.id == nil ? "Add" : "Save") { error = save(draft) }
-                    .buttonStyle(.borderedProminent)
-                    .tint(module.tint)
-                    .keyboardShortcut("s", modifiers: .command)
-                    .disabled(draft.cleanTitle.isEmpty || validation != nil)
+                Button(action: cancel) {
+                    Text("Cancel").drawerPill().background(.white.opacity(0.09), in: Capsule())
+                }
+                .buttonStyle(DrawerButtonStyle())
+                Button {
+                    error = save(draft)
+                } label: {
+                    Text(draft.repeatingReminder ? "Save series" : draft.id == nil ? "Add" : "Save")
+                        .drawerPill().foregroundStyle(.black).background(module.tint, in: Capsule())
+                }
+                .buttonStyle(DrawerButtonStyle())
+                .keyboardShortcut("s", modifiers: .command)
+                .disabled(draft.cleanTitle.isEmpty || validation != nil)
             }
             HStack(alignment: .top, spacing: 22) {
                 VStack(alignment: .leading, spacing: 10) {
                     TextField(event ? "Event title" : "Reminder title", text: $draft.title)
-                        .font(.headline)
+                        .font(.drawerHeading)
                     if event { TextField("Location", text: $draft.location) }
                     TextField("Notes", text: $draft.notes, axis: .vertical)
                         .lineLimit(3...4)
@@ -139,8 +146,13 @@ struct ScheduleEditor: View {
                             }
                             if draft.scheduled { Toggle("Time", isOn: $draft.timed) }
                             Spacer()
-                            Button("Today") { moveDue(by: 0) }
-                            Button("Tomorrow") { moveDue(by: 1) }
+                            ForEach(0...1, id: \.self) { offset in
+                                Button { moveDue(by: offset) } label: {
+                                    Text(offset == 0 ? "Today" : "Tomorrow")
+                                        .drawerPill(.compact).background(.white.opacity(0.09), in: Capsule())
+                                }
+                                .buttonStyle(DrawerButtonStyle())
+                            }
                         }
                         if draft.scheduled {
                             DatePicker("Due", selection: $draft.date, displayedComponents: components)
@@ -152,7 +164,7 @@ struct ScheduleEditor: View {
             .frame(maxHeight: 155, alignment: .top)
             if draft.repeatingReminder {
                 Label("Changes apply to this reminder and future repeats. The repeat rule stays the same.", systemImage: "repeat")
-                    .font(.caption).foregroundStyle(NotchModule.reminders.tint)
+                    .font(.drawerCaption).foregroundStyle(NotchModule.reminders.tint)
             }
             if let message = validation ?? error {
                 Text(message).foregroundStyle(.orange).lineLimit(2).help(message)
@@ -163,6 +175,7 @@ struct ScheduleEditor: View {
         .padding(.top, 6)
         .environment(\.colorScheme, .dark)
         .controlSize(.small)
+        .font(.drawerBody)
         .onChange(of: draft.cleanTitle) { error = nil }
     }
 

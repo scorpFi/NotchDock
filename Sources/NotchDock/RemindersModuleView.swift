@@ -62,7 +62,7 @@ struct RemindersModuleView: View {
                     .padding(.vertical, 4)
 
                 Text("MY LISTS")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.drawerEyebrow)
                     .foregroundStyle(.white.opacity(0.62))
                     .padding(.horizontal, 8)
 
@@ -92,7 +92,7 @@ struct RemindersModuleView: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: icon)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.drawerSmallLabel)
                     .foregroundStyle(isSelected ? .black : tint)
                     .frame(width: 20, height: 20)
                     .background(
@@ -101,14 +101,14 @@ struct RemindersModuleView: View {
                     )
 
                 Text(title)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.drawerLabel)
                     .foregroundStyle(isSelected ? .black : .white.opacity(0.9))
                     .lineLimit(1)
 
                 Spacer()
 
                 Text("\(count)")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.drawerSmallLabel)
                     .foregroundStyle(isSelected ? .black.opacity(0.75) : .white.opacity(0.45))
             }
             .padding(.horizontal, 8)
@@ -131,24 +131,24 @@ struct RemindersModuleView: View {
                 Circle()
                     .fill(list.swiftUIColor)
                     .frame(width: 8, height: 8)
-                    .padding(.leading, 4)
+                    .frame(width: 20, height: 20)
 
                 Text(list.title)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.drawerLabel)
                     .foregroundStyle(isSelected ? .black : .white.opacity(0.85))
                     .lineLimit(1)
 
                 Spacer()
 
                 Text("\(list.incompleteCount)")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.drawerSmallLabel)
                     .foregroundStyle(isSelected ? .black.opacity(0.7) : .white.opacity(0.4))
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+            .padding(.vertical, 6)
             .background(
                 isSelected ? Color.white : Color.clear,
-                in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
             )
         }
         .buttonStyle(.plain)
@@ -161,10 +161,10 @@ struct RemindersModuleView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(store.selectedFilterTitle)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.drawerHeading)
                         .foregroundStyle(.white)
                     Text("\(store.filteredReminders.count) remaining")
-                        .font(.system(size: 11))
+                        .font(.drawerCaption)
                         .foregroundStyle(.white.opacity(0.62))
                 }
 
@@ -176,9 +176,8 @@ struct RemindersModuleView: View {
                         store.draft = store.newReminder()
                     } label: {
                         Label("New reminder", systemImage: "plus")
-                            .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.black)
-                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .drawerPill()
                             .background(NotchModule.reminders.tint, in: Capsule())
                     }
                     .buttonStyle(.plain)
@@ -188,9 +187,8 @@ struct RemindersModuleView: View {
                     store.openAppleRemindersApp()
                 } label: {
                     Image(systemName: "arrow.up.forward.app")
-                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.white.opacity(0.7))
-                        .frame(width: 24, height: 24)
+                        .drawerIcon()
                         .background(Color.white.opacity(0.08), in: Circle())
                 }
                 .buttonStyle(.plain)
@@ -217,7 +215,7 @@ struct RemindersModuleView: View {
             case .authorized:
                 if let error = store.actionError {
                     Button(error + "  ×") { store.actionError = nil }
-                        .buttonStyle(.plain).font(.caption).foregroundStyle(.orange).lineLimit(2)
+                        .buttonStyle(.plain).font(.drawerCaption).foregroundStyle(.orange).lineLimit(2)
                 }
                 quickAddBar
                     .environment(\.colorScheme, .dark)
@@ -247,7 +245,7 @@ struct RemindersModuleView: View {
                 prompt: Text(store.selectedFilter == .scheduled || store.selectedFilter == .today ? "Quick add for today..." : "Quick add reminder...").foregroundStyle(.white.opacity(0.62))
             )
             .textFieldStyle(.plain)
-            .font(.system(size: 12))
+            .font(.drawerBody)
             .foregroundStyle(.white)
             .onSubmit {
                 submitNewReminder()
@@ -258,17 +256,15 @@ struct RemindersModuleView: View {
                     submitNewReminder()
                 } label: {
                     Text("Add")
-                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.black)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
+                        .drawerPill(.compact)
                         .background(Color.white, in: Capsule())
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 7)
+        .frame(height: 36)
         .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 
@@ -285,7 +281,7 @@ struct RemindersModuleView: View {
 
     private func reminderRow(_ item: ReminderItem) -> some View {
         let isCompleting = completingIDs.contains(item.id)
-        return HStack(spacing: 10) {
+        return HStack(spacing: 6) {
             Button {
                 completingIDs.insert(item.id)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
@@ -303,26 +299,26 @@ struct RemindersModuleView: View {
                             .frame(width: 10, height: 10)
                     }
                 }
-                .contentShape(Circle())
+                .drawerIcon(.compact)
             }
             .buttonStyle(.plain)
 
             Button { store.editReminder(item.id) } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.title)
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(.drawerLabel)
                         .foregroundStyle(isCompleting ? .white.opacity(0.45) : .white)
                         .strikethrough(isCompleting)
                         .lineLimit(1)
 
                     HStack(spacing: 6) {
                         if item.repeats {
-                            Image(systemName: "repeat").font(.caption).foregroundStyle(.white.opacity(0.7))
+                            Image(systemName: "repeat").font(.drawerCaption).foregroundStyle(.white.opacity(0.7))
                                 .help("Repeating reminder")
                         }
                         if let dueLabel = item.dueLabel {
                             Text(dueLabel)
-                                .font(.system(size: 10.5, weight: .medium))
+                                .font(.drawerCaption)
                                 .foregroundStyle(item.isOverdue ? Color.red : Color.white.opacity(0.6))
                         }
 
@@ -333,7 +329,7 @@ struct RemindersModuleView: View {
                         }
 
                         Text(item.listTitle)
-                            .font(.system(size: 10.5))
+                            .font(.drawerCaption)
                             .foregroundStyle(.white.opacity(0.62))
                             .lineLimit(1)
                     }
@@ -351,7 +347,7 @@ struct RemindersModuleView: View {
             }
             if item.editable {
                 Button { store.editReminder(item.id) } label: {
-                    Image(systemName: "pencil").frame(width: 24, height: 24)
+                    Image(systemName: "pencil").drawerIcon(.compact)
                 }
                 .buttonStyle(.plain).help("Edit reminder")
             }
@@ -374,20 +370,18 @@ struct RemindersModuleView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.orange)
                 Text(title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.drawerHeading)
                     .foregroundStyle(.white)
             }
             Text(subtitle)
-                .font(.system(size: 11.5))
+                .font(.drawerBody)
                 .foregroundStyle(.white.opacity(0.62))
                 .fixedSize(horizontal: false, vertical: true)
 
             Button(action: action) {
                 Text(buttonTitle)
-                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.black)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
+                    .drawerPill()
                     .background(Color.white, in: Capsule())
             }
             .buttonStyle(.plain)

@@ -44,7 +44,7 @@ struct MusicModuleView: View {
                             .fill(track.isPlaying ? Color.red : Color.white.opacity(0.4))
                             .frame(width: 6, height: 6)
                         Text(track.isPlaying ? "PLAYING" : "PAUSED")
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.drawerEyebrow)
                             .tracking(0.8)
                             .foregroundStyle(.white.opacity(0.72))
                     }
@@ -59,14 +59,11 @@ struct MusicModuleView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "play.circle.fill")
-                                .font(.system(size: 11))
                                 .foregroundStyle(.red)
                             Text(track.source.badgeLabel)
-                                .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(.white.opacity(0.75))
                         }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
+                        .drawerPill()
                         .background(Color.white.opacity(0.08), in: Capsule())
                     }
                     .buttonStyle(.plain)
@@ -82,14 +79,14 @@ struct MusicModuleView: View {
 
                     if !track.artist.isEmpty {
                         Text(track.artist)
-                            .font(.system(size: 13, weight: .medium))
+                            .font(.drawerBody)
                             .foregroundStyle(.white.opacity(0.7))
                             .lineLimit(1)
                     }
 
                     if !track.album.isEmpty && track.album != track.title {
                         Text(track.album)
-                            .font(.system(size: 11))
+                            .font(.drawerCaption)
                             .foregroundStyle(.white.opacity(0.62))
                             .lineLimit(1)
                     }
@@ -110,9 +107,8 @@ struct MusicModuleView: View {
                         store.previousTrack()
                     } label: {
                         Image(systemName: "backward.fill")
-                            .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.85))
-                            .frame(width: 34, height: 34)
+                            .drawerIcon()
                             .background(Color.white.opacity(0.08), in: Circle())
                     }
                     .buttonStyle(.plain)
@@ -122,10 +118,9 @@ struct MusicModuleView: View {
                         store.togglePlayPause()
                     } label: {
                         Image(systemName: track.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 19, weight: .bold))
                             .foregroundStyle(.black)
                             .offset(x: track.isPlaying ? 0 : 1.5)
-                            .frame(width: 44, height: 44)
+                            .drawerIcon(.transport)
                             .background(Color.white, in: Circle())
                     }
                     .buttonStyle(.plain)
@@ -135,9 +130,8 @@ struct MusicModuleView: View {
                         store.nextTrack()
                     } label: {
                         Image(systemName: "forward.fill")
-                            .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.85))
-                            .frame(width: 34, height: 34)
+                            .drawerIcon()
                             .background(Color.white.opacity(0.08), in: Circle())
                     }
                     .buttonStyle(.plain)
@@ -176,7 +170,7 @@ struct MusicModuleView: View {
                             .symbolEffect(.variableColor.iterative, isActive: isPlaying)
 
                         Text(source.placeholderLabel)
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.drawerEyebrow)
                             .tracking(1.4)
                             .foregroundStyle(.white.opacity(0.6))
                     }
@@ -229,11 +223,11 @@ struct MusicModuleView: View {
 
             HStack {
                 Text(formatTime(displayedTime))
-                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .font(.drawerCaption).monospacedDigit()
                     .foregroundStyle(.white.opacity(0.55))
                 Spacer()
                 Text(formatTime(track.duration))
-                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .font(.drawerCaption).monospacedDigit()
                     .foregroundStyle(.white.opacity(0.55))
             }
         }
@@ -253,11 +247,11 @@ struct MusicModuleView: View {
             }
 
             Text("Nothing Playing")
-                .font(.system(size: 15, weight: .semibold))
+                .font(.drawerHeading)
                 .foregroundStyle(.white)
 
             Text("Play a song or video in YouTube or YouTube Music (in Aside, Chrome, Brave, Edge or Arc) and controls will appear here automatically.")
-                .font(.system(size: 12))
+                .font(.drawerBody)
                 .foregroundStyle(.white.opacity(0.55))
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 360)
@@ -269,10 +263,8 @@ struct MusicModuleView: View {
                     Image(systemName: "play.circle.fill")
                     Text("Open YouTube Music")
                 }
-                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.black)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
+                .drawerPill()
                 .background(Color.white, in: Capsule())
             }
             .buttonStyle(.plain)
@@ -294,19 +286,17 @@ struct MusicModuleView: View {
                 .font(.system(size: 26, weight: .light))
                 .foregroundStyle(.red)
             Text(title)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.drawerHeading)
                 .foregroundStyle(.white)
             Text(subtitle)
-                .font(.system(size: 11.5))
+                .font(.drawerBody)
                 .foregroundStyle(.white.opacity(0.6))
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 380)
             Button(action: action) {
                 Text(buttonTitle)
-                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.black)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
+                    .drawerPill()
                     .background(Color.white, in: Capsule())
             }
             .buttonStyle(.plain)

@@ -41,11 +41,11 @@ struct NotesModuleView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Text("Notes")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.drawerHeading)
                     .foregroundStyle(.white)
 
                 Text("\(store.notes.count)")
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(.drawerSmallLabel)
                     .foregroundStyle(.white.opacity(0.62))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1.5)
@@ -59,9 +59,8 @@ struct NotesModuleView: View {
                     editor.focus()
                 } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(.black)
-                        .frame(width: 22, height: 22)
+                        .drawerIcon()
                         .background(Color.white, in: Circle())
                 }
                 .buttonStyle(.plain)
@@ -76,7 +75,7 @@ struct NotesModuleView: View {
                 VStack(spacing: 6) {
                     Spacer()
                     Text(store.searchText.isEmpty ? "No notes yet" : "No matches")
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.drawerBody)
                         .foregroundStyle(.white.opacity(0.62))
                     Spacer()
                 }
@@ -97,7 +96,7 @@ struct NotesModuleView: View {
     private var searchBar: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 10.5, weight: .medium))
+                .font(.drawerCaption)
                 .foregroundStyle(.white.opacity(0.62))
 
             TextField(
@@ -106,7 +105,7 @@ struct NotesModuleView: View {
                 prompt: Text("Filter notes...").foregroundStyle(.white.opacity(0.62))
             )
             .textFieldStyle(.plain)
-            .font(.system(size: 12))
+            .font(.drawerBody)
             .foregroundStyle(.white)
 
             if !store.searchText.isEmpty {
@@ -114,14 +113,14 @@ struct NotesModuleView: View {
                     store.searchText = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 11))
+                        .drawerIcon(.compact)
                         .foregroundStyle(.white.opacity(0.62))
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 5)
+        .frame(height: 36)
         .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
@@ -139,19 +138,19 @@ struct NotesModuleView: View {
                     }
 
                     Text(note.displayTitle)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.drawerLabel)
                         .foregroundStyle(isSelected ? .black : .white.opacity(0.92))
                         .lineLimit(1)
 
                     Spacer(minLength: 4)
 
                     Text(relativeTimestamp(note.updatedAt))
-                        .font(.system(size: 10.5, weight: .medium))
+                        .font(.drawerCaption)
                         .foregroundStyle(isSelected ? .black.opacity(0.55) : .white.opacity(0.38))
                 }
 
                 Text(note.previewLine)
-                    .font(.system(size: 10.5))
+                    .font(.drawerCaption)
                     .foregroundStyle(isSelected ? .black.opacity(0.68) : .white.opacity(0.46))
                     .lineLimit(1)
             }
@@ -180,7 +179,7 @@ struct NotesModuleView: View {
                         prompt: Text("Title (optional)").foregroundStyle(.white.opacity(0.62))
                     )
                     .textFieldStyle(.plain)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.drawerHeading)
                     .foregroundStyle(.white)
                     .focused($titleFocused)
                     .onSubmit {
@@ -195,7 +194,7 @@ struct NotesModuleView: View {
                     ZStack(alignment: .topLeading) {
                         if note.body.isEmpty {
                             Text("Jot something down...")
-                                .font(.system(size: 12.5))
+                                .font(.drawerBody)
                                 .foregroundStyle(.white.opacity(0.62))
                                 .padding(.top, 2)
                                 .padding(.leading, 4)
@@ -240,7 +239,7 @@ struct NotesModuleView: View {
     private var linkBar: some View {
         HStack(spacing: 7) {
             Image(systemName: "link")
-                .font(.system(size: 10.5, weight: .semibold))
+                .font(.drawerSmallLabel)
                 .foregroundStyle(.white.opacity(0.72))
 
             TextField(
@@ -249,7 +248,7 @@ struct NotesModuleView: View {
                 prompt: Text("Paste or type a link").foregroundStyle(.white.opacity(0.5))
             )
             .textFieldStyle(.plain)
-            .font(.system(size: 12))
+            .font(.drawerBody)
             .foregroundStyle(.white)
             .focused($linkFieldFocused)
             .onSubmit {
@@ -264,10 +263,8 @@ struct NotesModuleView: View {
                     editor.applyLink("")
                 } label: {
                     Text("Remove")
-                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.8))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
+                        .drawerPill(.compact)
                         .background(Color.white.opacity(0.1), in: Capsule())
                 }
                 .buttonStyle(.plain)
@@ -278,10 +275,8 @@ struct NotesModuleView: View {
                 editor.applyLink(linkURLText)
             } label: {
                 Text(editor.linkRequest?.isEditingExistingLink == true ? "Update" : "Add")
-                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.black)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 3)
+                    .drawerPill(.compact)
                     .background(Color.white, in: Capsule())
             }
             .buttonStyle(.plain)
@@ -300,7 +295,7 @@ struct NotesModuleView: View {
         let isCopied = copiedNoteID == note.id
         return HStack(spacing: 6) {
             Text(editorMetaLabel(for: note))
-                .font(.system(size: 10.5, weight: .medium))
+                .font(.drawerCaption)
                 .foregroundStyle(.white.opacity(0.62))
                 .lineLimit(1)
 
@@ -310,9 +305,8 @@ struct NotesModuleView: View {
                 store.togglePin(id: note.id)
             } label: {
                 Image(systemName: note.isPinned ? "pin.fill" : "pin")
-                    .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(note.isPinned ? .black : .white.opacity(0.72))
-                    .frame(width: 24, height: 24)
+                    .drawerIcon()
                     .background(
                         note.isPinned ? Color.white : Color.white.opacity(0.08),
                         in: Circle()
@@ -331,9 +325,8 @@ struct NotesModuleView: View {
                 }
             } label: {
                 Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
-                    .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(isCopied ? .green : .white.opacity(0.72))
-                    .frame(width: 24, height: 24)
+                    .drawerIcon()
                     .background(Color.white.opacity(0.08), in: Circle())
             }
             .buttonStyle(.plain)
@@ -343,9 +336,8 @@ struct NotesModuleView: View {
                 store.deleteNote(id: note.id)
             } label: {
                 Image(systemName: "trash")
-                    .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.72))
-                    .frame(width: 24, height: 24)
+                    .drawerIcon()
                     .background(Color.white.opacity(0.08), in: Circle())
             }
             .buttonStyle(.plain)
@@ -360,7 +352,7 @@ struct NotesModuleView: View {
                 .font(.system(size: 26, weight: .light))
                 .foregroundStyle(.white.opacity(0.62))
             Text("No Note Selected")
-                .font(.system(size: 13.5, weight: .semibold))
+                .font(.drawerHeading)
                 .foregroundStyle(.white.opacity(0.75))
             Button {
                 store.createNote()
@@ -369,12 +361,10 @@ struct NotesModuleView: View {
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "plus")
-                    Text("New Note")
+                    Text("New note")
                 }
-                .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(.black)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+                .drawerPill()
                 .background(Color.white, in: Capsule())
             }
             .buttonStyle(.plain)
@@ -386,17 +376,15 @@ struct NotesModuleView: View {
     private var undoBanner: some View {
         HStack(spacing: 10) {
             Text("Note deleted")
-                .font(.system(size: 11.5, weight: .medium))
+                .font(.drawerBody)
                 .foregroundStyle(.white.opacity(0.88))
 
             Button {
                 store.undoDelete()
             } label: {
                 Text("Undo")
-                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.black)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 3)
+                    .drawerPill(.compact)
                     .background(Color.white, in: Capsule())
             }
             .buttonStyle(.plain)

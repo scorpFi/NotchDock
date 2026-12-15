@@ -38,7 +38,7 @@ struct CalendarModuleView: View {
         VStack(spacing: 10) {
             HStack(spacing: 6) {
                 Text(monthYearTitle)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.drawerHeading)
                     .foregroundStyle(.white)
 
                 Spacer()
@@ -47,10 +47,8 @@ struct CalendarModuleView: View {
                     store.goToToday()
                 } label: {
                     Text("Today")
-                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.white.opacity(0.85))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
+                        .drawerPill(.compact)
                         .background(Color.white.opacity(0.12), in: Capsule())
                 }
                 .buttonStyle(DrawerButtonStyle())
@@ -59,9 +57,8 @@ struct CalendarModuleView: View {
                     store.shiftMonth(by: -1)
                 } label: {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.8))
-                        .frame(width: 22, height: 22)
+                        .drawerIcon(.compact)
                         .background(Color.white.opacity(0.08), in: Circle())
                 }
                 .buttonStyle(DrawerButtonStyle())
@@ -70,9 +67,8 @@ struct CalendarModuleView: View {
                     store.shiftMonth(by: 1)
                 } label: {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.8))
-                        .frame(width: 22, height: 22)
+                        .drawerIcon(.compact)
                         .background(Color.white.opacity(0.08), in: Circle())
                 }
                 .buttonStyle(DrawerButtonStyle())
@@ -82,7 +78,7 @@ struct CalendarModuleView: View {
             LazyVGrid(columns: columns, spacing: 2) {
                 ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
                     Text(symbol)
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.drawerSmallLabel)
                         .foregroundStyle(.white.opacity(0.62))
                         .frame(height: 16)
                 }
@@ -111,7 +107,7 @@ struct CalendarModuleView: View {
         } label: {
             VStack(spacing: 2) {
                 Text("\(calendar.component(.day, from: date))")
-                    .font(.system(size: 12, weight: isToday || isSelected ? .semibold : .regular))
+                    .font(isToday || isSelected ? .drawerLabel : .drawerBody)
                     .foregroundStyle(
                         isSelected
                             ? Color.black
@@ -150,10 +146,10 @@ struct CalendarModuleView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(selectedDayHeadline)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.drawerHeading)
                         .foregroundStyle(.white)
                     Text(selectedDaySubline)
-                        .font(.system(size: 11))
+                        .font(.drawerCaption)
                         .foregroundStyle(.white.opacity(0.62))
                 }
 
@@ -165,9 +161,8 @@ struct CalendarModuleView: View {
                         store.newEvent()
                     } label: {
                         Label("New event", systemImage: "plus")
-                            .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.black)
-                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .drawerPill()
                             .background(NotchModule.calendar.tint, in: Capsule())
                     }
                     .buttonStyle(.plain)
@@ -177,9 +172,8 @@ struct CalendarModuleView: View {
                     store.openAppleCalendarApp()
                 } label: {
                     Image(systemName: "arrow.up.forward.app")
-                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.white.opacity(0.7))
-                        .frame(width: 24, height: 24)
+                        .drawerIcon()
                         .background(Color.white.opacity(0.08), in: Circle())
                 }
                 .buttonStyle(.plain)
@@ -206,7 +200,7 @@ struct CalendarModuleView: View {
             case .authorized:
                 if let error = store.actionError {
                     Button(error + "  ×") { store.actionError = nil }
-                        .buttonStyle(.plain).font(.caption).foregroundStyle(.orange).lineLimit(2)
+                        .buttonStyle(.plain).font(.drawerCaption).foregroundStyle(.orange).lineLimit(2)
                 }
                 if store.selectedDayEvents.isEmpty {
                     DrawerEmptyState(
@@ -230,13 +224,13 @@ struct CalendarModuleView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(event.title)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.drawerLabel)
                     .foregroundStyle(.white)
                     .lineLimit(1)
 
                 HStack(spacing: 6) {
                     Text(event.timeLabel)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.drawerCaption)
                         .foregroundStyle(.white.opacity(0.65))
 
                     Text("•")
@@ -244,14 +238,14 @@ struct CalendarModuleView: View {
                         .foregroundStyle(.white.opacity(0.62))
 
                     Text(event.calendarTitle)
-                        .font(.system(size: 11))
+                        .font(.drawerCaption)
                         .foregroundStyle(.white.opacity(0.62))
                         .lineLimit(1)
                 }
 
                 if let location = event.location, !location.isEmpty {
                     Text(location)
-                        .font(.system(size: 10.5))
+                        .font(.drawerCaption)
                         .foregroundStyle(.white.opacity(0.62))
                         .lineLimit(1)
                 }
@@ -261,7 +255,7 @@ struct CalendarModuleView: View {
 
             if event.editID != nil {
                 Button { store.editEvent(event) } label: {
-                    Image(systemName: "pencil").frame(width: 24, height: 24)
+                    Image(systemName: "pencil").drawerIcon(.compact)
                 }
                 .buttonStyle(.plain).help("Edit event")
             }
@@ -270,10 +264,8 @@ struct CalendarModuleView: View {
                     NSWorkspace.shared.open(meetingURL)
                 } label: {
                     Text("Join")
-                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
+                        .drawerPill(.compact)
                         .background(event.swiftUIColor.opacity(0.85), in: Capsule())
                 }
                 .buttonStyle(.plain)
@@ -297,20 +289,18 @@ struct CalendarModuleView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.red)
                 Text(title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.drawerHeading)
                     .foregroundStyle(.white)
             }
             Text(subtitle)
-                .font(.system(size: 11.5))
+                .font(.drawerBody)
                 .foregroundStyle(.white.opacity(0.62))
                 .fixedSize(horizontal: false, vertical: true)
 
             Button(action: action) {
                 Text(buttonTitle)
-                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.black)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
+                    .drawerPill()
                     .background(Color.white, in: Capsule())
             }
             .buttonStyle(.plain)

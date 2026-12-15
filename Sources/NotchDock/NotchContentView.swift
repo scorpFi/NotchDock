@@ -185,7 +185,7 @@ struct NotchContentView: View {
 
         return HStack(spacing: 0) {
             // Left wing: modular tabs
-            HStack(spacing: metrics.notchWidth > 245 ? 0 : 3) {
+            HStack(spacing: metrics.notchWidth > 245 ? 0 : 2) {
                 ForEach(NotchModule.allCases) { module in
                     moduleTabButton(module)
                 }
@@ -199,7 +199,7 @@ struct NotchContentView: View {
             // Right wing: utility controls
             HStack(spacing: 6) {
                 Text(hoverController.searching ? "Search" : selectedModule.title)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.drawerLabel)
                     .foregroundStyle(selectedModule.tint)
                     .lineLimit(1)
                     .padding(.trailing, 6)
@@ -211,9 +211,8 @@ struct NotchContentView: View {
                     if hoverController.searching { NSApp.windows.first(where: { $0 is NotchPanel })?.makeKey() }
                 } label: {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(hoverController.searching ? .black : .white)
-                        .frame(width: 27, height: 27)
+                        .drawerIcon()
                         .background(hoverController.searching ? Color.white : .white.opacity(0.08), in: Circle())
                 }
                 .buttonStyle(DrawerButtonStyle())
@@ -226,9 +225,8 @@ struct NotchContentView: View {
                     musicStore.refresh()
                 } label: {
                     Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.72))
-                        .frame(width: 27, height: 27)
+                        .drawerIcon()
                         .background(Color.white.opacity(0.08), in: Circle())
                 }
                 .buttonStyle(DrawerButtonStyle())
@@ -238,9 +236,8 @@ struct NotchContentView: View {
                     hoverController.isPinned.toggle()
                 } label: {
                     Image(systemName: hoverController.isPinned ? "pin.fill" : "pin")
-                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(hoverController.isPinned ? .black : .white.opacity(0.72))
-                        .frame(width: 27, height: 27)
+                        .drawerIcon()
                         .background(
                             hoverController.isPinned ? Color.white : Color.white.opacity(0.08),
                             in: Circle()
@@ -287,9 +284,8 @@ struct NotchContentView: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.72))
-                        .frame(width: 27, height: 27)
+                        .drawerIcon()
                         .background(Color.white.opacity(0.08), in: Circle())
                 }
                 .menuStyle(.borderlessButton)
@@ -325,8 +321,7 @@ struct NotchContentView: View {
             }
         } label: {
             Image(systemName: module.systemImage)
-                .font(.system(size: 13, weight: .semibold))
-                .frame(width: 27, height: 27)
+                .drawerIcon()
                 .overlay(alignment: .topTrailing) {
                     if let color = activityColor(for: module) {
                         Circle().fill(color).frame(width: 6, height: 6)

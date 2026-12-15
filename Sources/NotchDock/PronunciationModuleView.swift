@@ -60,12 +60,12 @@ struct PronunciationModuleView: View {
             // Top metadata row
             HStack(spacing: 8) {
                 Text(store.dateLabel(for: entry))
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.drawerEyebrow)
                     .tracking(0.8)
                     .foregroundStyle(.teal.opacity(0.95))
 
                 Text(practiceBadgeText(entry.practiceCount))
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.drawerSmallLabel)
                     .foregroundStyle(entry.practiceCount > 0 ? .white.opacity(0.82) : .white.opacity(0.45))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
@@ -82,10 +82,8 @@ struct PronunciationModuleView: View {
                     openEditor(editingCurrent: true)
                 } label: {
                     Text("Edit")
-                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.62))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3.5)
+                        .drawerPill()
                         .background(Color.white.opacity(0.07), in: Capsule())
                 }
                 .buttonStyle(.plain)
@@ -94,10 +92,8 @@ struct PronunciationModuleView: View {
                     openEditor(editingCurrent: false)
                 } label: {
                     Text("Change word")
-                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.black)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3.5)
+                        .drawerPill()
                         .background(Color.white.opacity(0.9), in: Capsule())
                 }
                 .buttonStyle(.plain)
@@ -115,14 +111,14 @@ struct PronunciationModuleView: View {
 
                             if !entry.ipa.isEmpty {
                                 Text(entry.ipa)
-                                    .font(.system(size: 13.5, weight: .medium))
+                                    .font(.drawerLabel)
                                     .foregroundStyle(.teal.opacity(0.9))
                             }
                         }
 
                         if !entry.meaning.isEmpty {
                             Text(entry.meaning)
-                                .font(.system(size: 12.5))
+                                .font(.drawerBody)
                                 .foregroundStyle(.white.opacity(0.8))
                                 .lineSpacing(2)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -143,9 +139,8 @@ struct PronunciationModuleView: View {
                                 } label: {
                                     let isSentenceActive = store.activeTarget == "sentence"
                                     Image(systemName: isSentenceActive ? "stop.fill" : "speaker.wave.2.fill")
-                                        .font(.system(size: 10, weight: .semibold))
                                         .foregroundStyle(isSentenceActive ? .black : .white.opacity(0.85))
-                                        .frame(width: 24, height: 24)
+                                        .drawerIcon(.compact)
                                         .background(
                                             isSentenceActive ? Color.teal : Color.white.opacity(0.12),
                                             in: Circle()
@@ -185,15 +180,12 @@ struct PronunciationModuleView: View {
                                 .scaleEffect(0.7)
                         } else {
                             Image(systemName: isWordActive ? "stop.fill" : "play.fill")
-                                .font(.system(size: 10.5, weight: .bold))
                         }
 
                         Text(isWordActive ? "Stop" : "Listen")
-                            .font(.system(size: 12, weight: .semibold))
                     }
                     .foregroundStyle(isWordActive ? .white : .black)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6.5)
+                    .drawerPill()
                     .background(
                         isWordActive ? Color.teal.opacity(0.9) : Color.white,
                         in: Capsule()
@@ -204,7 +196,7 @@ struct PronunciationModuleView: View {
                 .keyboardShortcut(.return, modifiers: .command)
 
                 Text("Emma · Natural")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.drawerCaption)
                     .foregroundStyle(.white.opacity(0.62))
             }
         }
@@ -222,7 +214,7 @@ struct PronunciationModuleView: View {
                                 .font(.system(size: 20, weight: .semibold))
                                 .foregroundStyle(.teal)
                             Text("Drop image for \"\(entry.word)\"")
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(.drawerLabel)
                                 .foregroundStyle(.white)
                         }
                     }
@@ -272,9 +264,8 @@ struct PronunciationModuleView: View {
             }
         } label: {
             Image(systemName: hasImage ? "photo.fill" : "photo.badge.plus")
-                .font(.system(size: 10.5, weight: .semibold))
                 .foregroundStyle(hasImage ? .teal.opacity(0.95) : .white.opacity(0.68))
-                .frame(width: 22, height: 22)
+                .drawerIcon()
                 .background(
                     hasImage ? Color.teal.opacity(0.18) : Color.white.opacity(0.07),
                     in: Circle()
@@ -319,9 +310,8 @@ struct PronunciationModuleView: View {
                     store.setCurrentWordImage(nil)
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 8.5, weight: .bold))
                         .foregroundStyle(.white)
-                        .frame(width: 18, height: 18)
+                        .drawerIcon(.compact)
                         .background(Color.black.opacity(0.72), in: Circle())
                 }
                 .buttonStyle(.plain)
@@ -362,12 +352,12 @@ struct PronunciationModuleView: View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 8) {
                 Text(editingExisting ? "Edit today's word" : "Choose today's word")
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.drawerHeading)
                     .foregroundStyle(.white)
 
                 if !draftIPA.isEmpty {
                     Text(draftIPA)
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.drawerBody)
                         .foregroundStyle(.teal.opacity(0.95))
                 }
 
@@ -404,7 +394,7 @@ struct PronunciationModuleView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Meaning (auto-filled from dictionary, editable)")
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.drawerSmallLabel)
                             .foregroundStyle(.white.opacity(0.62))
 
                         TextField(
@@ -414,7 +404,7 @@ struct PronunciationModuleView: View {
                             axis: .vertical
                         )
                         .textFieldStyle(.plain)
-                        .font(.system(size: 12))
+                        .font(.drawerBody)
                         .foregroundStyle(.white.opacity(0.9))
                         .lineLimit(2...2)
                         .focused($focusedField, equals: .meaning)
@@ -430,7 +420,7 @@ struct PronunciationModuleView: View {
 
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Example sentence (optional)")
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.drawerSmallLabel)
                             .foregroundStyle(.white.opacity(0.62))
 
                         TextField(
@@ -439,7 +429,7 @@ struct PronunciationModuleView: View {
                             prompt: Text("Write a sentence where you would use this word...").foregroundStyle(.white.opacity(0.62))
                         )
                         .textFieldStyle(.plain)
-                        .font(.system(size: 12))
+                        .font(.drawerBody)
                         .foregroundStyle(.white.opacity(0.9))
                         .focused($focusedField, equals: .sentence)
                         .padding(.horizontal, 9)
@@ -464,10 +454,8 @@ struct PronunciationModuleView: View {
                         cancelEditing()
                     } label: {
                         Text("Cancel")
-                            .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.7))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
+                            .drawerPill()
                             .background(Color.white.opacity(0.08), in: Capsule())
                     }
                     .buttonStyle(.plain)
@@ -480,14 +468,11 @@ struct PronunciationModuleView: View {
                     saveDraft()
                 } label: {
                     Text(editingExisting ? "Save changes" : "Set today's word")
-                        .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(.black)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
+                        .drawerPill()
                         .background(Color.white, in: Capsule())
-                        .opacity(canSave ? 1.0 : 0.35)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(DrawerButtonStyle())
                 .disabled(!canSave)
                 .keyboardShortcut(.return, modifiers: .command)
             }
@@ -497,7 +482,7 @@ struct PronunciationModuleView: View {
     private var editorImageSlot: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text("Image (optional)")
-                .font(.system(size: 10, weight: .semibold))
+                .font(.drawerSmallLabel)
                 .foregroundStyle(.white.opacity(0.62))
 
             ZStack(alignment: .topTrailing) {
@@ -524,9 +509,8 @@ struct PronunciationModuleView: View {
                         replaceDraftImage(with: nil)
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 8, weight: .bold))
                             .foregroundStyle(.white)
-                            .frame(width: 18, height: 18)
+                            .drawerIcon(.compact)
                             .background(Color.black.opacity(0.72), in: Circle())
                     }
                     .buttonStyle(.plain)
@@ -544,7 +528,7 @@ struct PronunciationModuleView: View {
                                     .font(.system(size: 16, weight: .medium))
                                     .foregroundStyle(isImageDropTargeted ? .teal : .white.opacity(0.65))
                                 Text("Add / Drop")
-                                    .font(.system(size: 10, weight: .semibold))
+                                    .font(.drawerSmallLabel)
                                     .foregroundStyle(.white.opacity(0.6))
                             }
                             .frame(maxWidth: .infinity)
@@ -561,13 +545,10 @@ struct PronunciationModuleView: View {
                         } label: {
                             HStack(spacing: 3) {
                                 Image(systemName: "doc.on.clipboard")
-                                    .font(.system(size: 8.5, weight: .semibold))
                                 Text("Paste")
-                                    .font(.system(size: 9.5, weight: .semibold))
                             }
                             .foregroundStyle(.white.opacity(0.75))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
+                            .drawerPill(.compact)
                             .background(Color.white.opacity(0.1), in: Capsule())
                         }
                         .buttonStyle(.plain)
@@ -604,12 +585,12 @@ struct PronunciationModuleView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Text("Past Words")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.drawerHeading)
                     .foregroundStyle(.white)
 
                 if !store.pastWords.isEmpty {
                     Text("\(store.pastWords.count)")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.drawerSmallLabel)
                         .foregroundStyle(.white.opacity(0.62))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1.5)
@@ -618,12 +599,13 @@ struct PronunciationModuleView: View {
 
                 Spacer()
             }
+            .frame(height: DrawerControl.standard.height)
 
             if store.pastWords.isEmpty {
                 VStack(spacing: 6) {
                     Spacer()
                     Text("Words you practised on previous days will appear here.")
-                        .font(.system(size: 11))
+                        .font(.drawerCaption)
                         .foregroundStyle(.white.opacity(0.62))
                         .multilineTextAlignment(.center)
                     Spacer()
@@ -649,9 +631,8 @@ struct PronunciationModuleView: View {
                 store.speakPastWord(entry)
             } label: {
                 Image(systemName: isPlayingThis ? "stop.fill" : "speaker.wave.2.fill")
-                    .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(isPlayingThis ? .black : .white.opacity(0.6))
-                    .frame(width: 20, height: 20)
+                    .drawerIcon(.compact)
                     .background(isPlayingThis ? Color.teal : Color.white.opacity(0.08), in: Circle())
             }
             .buttonStyle(.plain)
@@ -663,13 +644,13 @@ struct PronunciationModuleView: View {
             } label: {
                 VStack(alignment: .leading, spacing: 1.5) {
                     Text(entry.word)
-                        .font(.system(size: 12, weight: .semibold, design: .serif))
+                        .font(.drawerLabel)
                         .foregroundStyle(.white.opacity(0.9))
                         .lineLimit(1)
 
                     if !entry.ipa.isEmpty {
                         Text(entry.ipa)
-                            .font(.system(size: 9.5))
+                            .font(.drawerCaption)
                             .foregroundStyle(.white.opacity(0.62))
                             .lineLimit(1)
                     }
@@ -696,9 +677,8 @@ struct PronunciationModuleView: View {
                 store.deletePastWord(entry)
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 8.5, weight: .bold))
                     .foregroundStyle(.white.opacity(0.62))
-                    .frame(width: 16, height: 16)
+                    .drawerIcon(.compact)
             }
             .buttonStyle(.plain)
             .help("Remove")
