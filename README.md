@@ -1,51 +1,43 @@
 # NotchDock
 
-A macOS menu-bar app that turns the MacBook notch into a drawer. Hover over the notch and it opens with quick tools: calendar, reminders, notes, a drop shelf for files, a focus timer, music controls and a word pronunciation trainer.
-
-![Word pronunciation](docs/screenshots/word.png)
-
-## Screenshots
+I wanted to start a timer, check my next meeting or jot down a thought without leaving the app I was using. With AI’s help, I built a small drawer that opens when I move the pointer over my MacBook’s notch.
 
 | Focus timer | Calendar |
 | --- | --- |
-| ![Focus timer](docs/screenshots/timer.png) | ![Calendar](docs/screenshots/calendar.png) |
+| ![Focus timer in the notch](docs/screenshots/timer.png) | ![Calendar in the drawer](docs/screenshots/calendar.png) |
 
-| Music | Drop shelf |
-| --- | --- |
-| ![Music](docs/screenshots/music.png) | ![Drop shelf](docs/screenshots/shelf.png) |
+**This is a personal experiment.** There’s no packaged download here. Building the app requires separate speech files, even if you only want the timer.
 
 ## Using the drawer
 
-Today opens first. Click its clock-side timer to pick a length, or press play to start. Use the plus buttons to plan an event or a task. Return saves a local note from the entry field. Remind today adds a task to the default Apple Reminders list.
+- **Today** shows upcoming events and tasks. Press Return to save a note, or choose **Remind today** to add a reminder.
+- **Calendar and Reminders** let you edit an item with the pencil or a two-finger swipe. Use Apple Calendar for invitations and recurring events.
+- **Shelf** holds files until you drag them into another app.
+- **Timer** keeps your countdown visible when the drawer closes.
+- **Music** controls YouTube and YouTube Music in your browser.
+- **Word** reads words and example sentences aloud in a British voice on your Mac.
 
-In Today, Calendar or Reminders, swipe left with two fingers on an editable row to reveal Edit. A full swipe opens the editor directly. Press Save to apply changes or Cancel to leave the item untouched. The pencil buttons are still available in Calendar and Reminders.
+With the drawer focused, press **⇧⌘F** to search, **⌘1** to **⌘8** to switch tabs and **Esc** to close search.
 
-Use the magnifying glass or Search NotchDock in the menu bar to find actions, notes, incomplete reminders, shelf files and events around the displayed calendar month. With the drawer focused, Shift+Command+F toggles search, Command+1 through Command+8 switch tabs, and Escape closes search first. Use the options menu to choose a launch tab or adjust the hover delay.
+<details>
+<summary>See the music controls, file shelf and pronunciation tool</summary>
 
-## Modules
+| Music | Shelf |
+| --- | --- |
+| ![YouTube controls](docs/screenshots/music.png) | ![Files on the shelf](docs/screenshots/shelf.png) |
 
-- **Today** combines your remaining events, due and overdue tasks, music controls, quick capture and a focus timer.
+![Pronunciation tool](docs/screenshots/word.png)
 
-- **Calendar**: choose a day, add timed or all-day events and edit times, location and notes with the pencil. Use Apple Calendar for invitations and recurring events.
-- **Reminders**: quick-add and complete tasks, or choose New reminder to set the list, notes, priority and due time. Quick additions in Today and Scheduled are due today. Swipe or use the pencil to edit tasks. For repeating reminders, Save series updates the reminder and future repeats while keeping its list and repeat rule.
-- **Notes**: quick notes saved locally.
-- **Shelf**: drop files on the notch to keep them handy, then drag them out later.
-- **Timer**: focus and break presets; a small pill stays on the notch while it runs. Timers survive restarts and completed focus sessions reset each day.
-- **Music**: controls for YouTube and YouTube Music playing in the browser.
-- **Word**: hear words, example sentences and past words in Emma’s British voice at natural speed. Speech runs on your Mac.
+</details>
 
-## Build
+## Build on a Mac
 
-The app targets macOS 14. The bundled speech runtime was built for macOS 15.5. Use `CLEAR_ENGLISH_ASSETS` to point to Clear English speech assets. If the sibling project is absent, `build.sh` can reuse the installed NotchDock voice pack.
+The project targets macOS 14 and uses Swift 6. The speech runtime was built for Apple silicon and macOS 15.5.
 
-```bash
-./build.sh
-```
+1. Check the library and model files listed in [build.sh](build.sh). The default folder is `../Clear English/.speech-assets`. For a different folder, set `CLEAR_ENGLISH_ASSETS`. If the default folder is missing, the script can reuse the voice pack in an installed copy of NotchDock.
+2. Run `./build.sh` from the project folder.
+3. Open `build/NotchDock.app` and hover over the notch.
 
-The app is assembled at `build/NotchDock.app`. To build and launch in one step:
+To build and relaunch in one step, run [`./script/build_and_run.sh`](script/build_and_run.sh). It quits any running copy first, which can interrupt speech. Timers survive restarts.
 
-```bash
-./script/build_and_run.sh
-```
-
-Launch flags: `--pin-drawer` keeps the drawer open, and `--module <name>` opens a given tab (`today`, `calendar`, `reminders`, `notes`, `shelf`, `timer`, `music`, `pronunciation`).
+For testing, `--pin-drawer` keeps the drawer open and `--module timer` opens the timer tab when passed to the app.
