@@ -203,20 +203,20 @@ final class WordPronunciation {
 
     // MARK: Rendering
 
-    /// Renders one chunk of phoneme tokens at Kokoro's native speed setting (below 1 is slower).
-    func render(_ chunk: [Int64], voice: BritishVoice, speed: Float) -> [Float]? {
+    /// Renders one chunk using Emma at the model’s natural speed.
+    func render(_ chunk: [Int64]) -> [Float]? {
         guard !chunk.isEmpty, chunk.count <= Self.stylesPerVoice else { return nil }
         // Kokoro picks the voice style row by phoneme count, as in the reference implementation.
         let row = min(chunk.count - 1, Self.stylesPerVoice - 1)
         let bytesPerStyle = Self.styleWidth * MemoryLayout<Float>.stride
-        let offset = (Int(voice.speaker) * Self.stylesPerVoice + row) * bytesPerStyle
+        let offset = (Int(EmmaVoice.speaker) * Self.stylesPerVoice + row) * bytesPerStyle
         guard voices.count >= offset + bytesPerStyle, let model = openModel() else { return nil }
 
         var style = [Float](repeating: 0, count: Self.styleWidth)
         _ = style.withUnsafeMutableBytes { voices.copyBytes(to: $0, from: offset..<offset + bytesPerStyle) }
         var tokens: [Int64] = [0] + chunk + [0]
         var audio = WordAudio()
-        guard RenderWord(model, &tokens, tokens.count, &style, speed, &audio) else { return nil }
+        guard RenderWord(model, &tokens, tokens.count, &style, EmmaVoice.naturalSpeed, &audio) else { return nil }
         defer { ReleaseWordAudio(model, &audio) }
         guard audio.count > 0, let samples = audio.samples else { return nil }
         return Array(UnsafeBufferPointer(start: samples, count: audio.count))

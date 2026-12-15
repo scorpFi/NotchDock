@@ -172,7 +172,7 @@ struct PronunciationModuleView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // Playback + voice + speed controls
+            // Playback
             HStack(spacing: 8) {
                 let isWordActive = store.activeTarget == "word"
                 Button {
@@ -203,49 +203,9 @@ struct PronunciationModuleView: View {
                 .disabled(!store.isModelAvailable)
                 .keyboardShortcut(.return, modifiers: .command)
 
-                Spacer(minLength: 4)
-
-                // Compact voice pills
-                HStack(spacing: 2.5) {
-                    ForEach(BritishVoice.allCases) { voice in
-                        let selected = store.selectedVoice == voice
-                        Button {
-                            store.selectedVoice = voice
-                        } label: {
-                            Text(voice.name)
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundStyle(selected ? .black : .white.opacity(0.65))
-                                .padding(.horizontal, 7.5)
-                                .padding(.vertical, 4.5)
-                                .background(
-                                    selected ? Color.white : Color.white.opacity(0.07),
-                                    in: Capsule()
-                                )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-
-                // Compact speed pills
-                HStack(spacing: 2.5) {
-                    ForEach(PronunciationSpeed.allCases) { speed in
-                        let selected = store.selectedSpeed == speed
-                        Button {
-                            store.selectedSpeed = speed
-                        } label: {
-                            Text(speed.title)
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundStyle(selected ? .black : .white.opacity(0.65))
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 4.5)
-                                .background(
-                                    selected ? Color.white : Color.white.opacity(0.07),
-                                    in: Capsule()
-                                )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
+                Text("Emma · Natural")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.62))
             }
         }
         .overlay {

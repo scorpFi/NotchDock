@@ -4,30 +4,6 @@ import CoreServices
 import Foundation
 import UniformTypeIdentifiers
 
-enum PronunciationSpeed: String, CaseIterable, Identifiable, Sendable {
-    case slow
-    case steady
-    case natural
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .slow: return "Slow"
-        case .steady: return "Steady"
-        case .natural: return "Natural"
-        }
-    }
-
-    var rate: Float {
-        switch self {
-        case .slow: return 0.72
-        case .steady: return 0.87
-        case .natural: return 1.0
-        }
-    }
-}
-
 struct DailyWordEntry: Codable, Equatable, Identifiable, Sendable {
     var id: String { word.lowercased() }
     var word: String
@@ -106,8 +82,6 @@ final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegat
         case failed(String)
     }
 
-    private static let voiceKey = "Pronunciation.BritishVoice"
-    private static let speedKey = "Pronunciation.Speed"
     private static let currentWordKey = "Pronunciation.DailyWord.Current"
     private static let pastWordsKey = "Pronunciation.DailyWord.Past"
     private static let maxPastWords = 40
@@ -115,16 +89,6 @@ final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegat
     @Published private(set) var currentWord: DailyWordEntry?
     @Published private(set) var pastWords: [DailyWordEntry] = []
 
-    @Published var selectedVoice: BritishVoice {
-        didSet {
-            defaults.set(selectedVoice.rawValue, forKey: Self.voiceKey)
-        }
-    }
-    @Published var selectedSpeed: PronunciationSpeed {
-        didSet {
-            defaults.set(selectedSpeed.rawValue, forKey: Self.speedKey)
-        }
-    }
     @Published private(set) var playbackState: PlaybackState = .idle
     @Published private(set) var isModelAvailable: Bool
 
@@ -151,11 +115,6 @@ final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegat
     }
 
     override init() {
-        let savedVoice = UserDefaults.standard.string(forKey: Self.voiceKey)
-            .flatMap(BritishVoice.init(rawValue:)) ?? .emma
-        let savedSpeed = UserDefaults.standard.string(forKey: Self.speedKey)
-            .flatMap(PronunciationSpeed.init(rawValue:)) ?? .natural
-
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         self.imagesDirectory = appSupport
@@ -163,8 +122,6 @@ final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegat
             .appendingPathComponent("WordImages", isDirectory: true)
 
         let folder = Self.resolveModelFolder()
-        self.selectedVoice = savedVoice
-        self.selectedSpeed = savedSpeed
         self.isModelAvailable = folder != nil
         self.speech = NeuralSpeech(modelFolder: folder)
         super.init()
@@ -569,10 +526,7 @@ final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegat
         activeRequest = (requestID, target, cancellation)
         playbackState = .generating(target: target)
 
-        let voice = selectedVoice
-        let speed = selectedSpeed.rate
-
-        speech.render(phrase, voice: voice, speed: speed, cancellation: cancellation) { [weak self] wave in
+        speech.render(phrase, cancellation: cancellation) { [weak self] wave in
             Task { @MainActor [weak self] in
                 self?.handleRenderedAudio(wave, requestID: requestID, target: target)
             }

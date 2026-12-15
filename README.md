@@ -2,7 +2,7 @@
 
 A macOS menu-bar app that turns the MacBook notch into a drawer. Hover over the notch and it opens with quick tools: calendar, reminders, notes, a drop shelf for files, a focus timer, music controls and a word pronunciation trainer.
 
-![Word pronunciation](docs/screenshots/pronunciation.png)
+![Word pronunciation](docs/screenshots/word.png)
 
 ## Screenshots
 
@@ -32,7 +32,7 @@ Use the magnifying glass or Search NotchDock in the menu bar to find actions, no
 - **Shelf**: drop files on the notch to keep them handy, then drag them out later.
 - **Timer**: focus and break presets; a small pill stays on the notch while it runs. Timers survive restarts and completed focus sessions reset each day.
 - **Music**: controls for YouTube and YouTube Music playing in the browser.
-- **Word**: practise a word's pronunciation with on-device neural British voices.
+- **Word**: hear words, example sentences and past words in Emma’s British voice at natural speed. Speech runs on your Mac.
 
 ## Build
 

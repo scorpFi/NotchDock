@@ -2,19 +2,9 @@ import CSpeechBridge
 import Foundation
 import os
 
-enum BritishVoice: String, CaseIterable, Identifiable, Sendable {
-    case emma, isabella, george
-
-    var id: String { rawValue }
-    var name: String { rawValue.capitalized }
-
-    var speaker: Int32 {
-        switch self {
-        case .emma: 21
-        case .isabella: 22
-        case .george: 26
-        }
-    }
+enum EmmaVoice {
+    static let speaker: Int32 = 21
+    static let naturalSpeed: Float = 1.0
 }
 
 final class SpeechCancellation: Sendable {
@@ -34,7 +24,7 @@ final class NeuralSpeech: @unchecked Sendable {
     private var engine: OpaquePointer?
     private var british: WordPronunciation?
     private var britishLoaded = false
-    private var lastAudio: (text: String, voice: BritishVoice, speed: Float, wave: Data)?
+    private var lastAudio: (text: String, wave: Data)?
 
     init(modelFolder: URL?) { self.modelFolder = modelFolder }
 
@@ -53,12 +43,11 @@ final class NeuralSpeech: @unchecked Sendable {
         }
     }
 
-    /// `speed` is passed to the model, so slower speech is generated slower instead of stretched.
-    func render(_ text: String, voice: BritishVoice, speed: Float, cancellation: SpeechCancellation,
+    func render(_ text: String, cancellation: SpeechCancellation,
                 completion: @escaping @Sendable (Data?) -> Void) {
         queue.async {
             guard !cancellation.isCancelled else { return }
-            let wave = self.makeWave(text, voice: voice, speed: speed, cancellation: cancellation)
+            let wave = self.makeWave(text, cancellation: cancellation)
             guard !cancellation.isCancelled else { return }
             completion(wave)
         }
@@ -101,18 +90,18 @@ final class NeuralSpeech: @unchecked Sendable {
         return engine
     }
 
-    private func makeWave(_ text: String, voice: BritishVoice, speed: Float, cancellation: SpeechCancellation) -> Data? {
-        if let lastAudio, lastAudio.text == text, lastAudio.voice == voice, lastAudio.speed == speed {
+    private func makeWave(_ text: String, cancellation: SpeechCancellation) -> Data? {
+        if let lastAudio, lastAudio.text == text {
             return lastAudio.wave
         }
 
         var samples: [Float] = []
-        let gap = [Float](repeating: 0, count: Int(Double(WordPronunciation.sampleRate) * Self.sentenceGap / Double(speed)))
+        let gap = [Float](repeating: 0, count: Int(Double(WordPronunciation.sampleRate) * Self.sentenceGap))
         let sentences = WordPronunciation.sentences(in: text)
         for sentence in sentences.isEmpty ? [text] : sentences {
             guard !cancellation.isCancelled else { return nil }
-            guard let part = britishSamples(sentence, voice: voice, speed: speed, cancellation: cancellation)
-                ?? fallbackSamples(sentence, voice: voice, speed: speed, cancellation: cancellation)
+            guard let part = britishSamples(sentence, cancellation: cancellation)
+                ?? fallbackSamples(sentence, cancellation: cancellation)
             else { return nil }
             if !samples.isEmpty { samples += gap }
             samples += part
@@ -122,29 +111,27 @@ final class NeuralSpeech: @unchecked Sendable {
         let wave = samples.withUnsafeBufferPointer {
             pcmWave(samples: $0.baseAddress!, count: Int32($0.count), sampleRate: WordPronunciation.sampleRate)
         }
-        lastAudio = (text, voice, speed, wave)
+        lastAudio = (text, wave)
         return wave
     }
 
     /// Dictionary phonemes rendered directly, or nil if the sentence has a word the dictionary lacks.
-    private func britishSamples(_ sentence: String, voice: BritishVoice, speed: Float,
-                                cancellation: SpeechCancellation) -> [Float]? {
+    private func britishSamples(_ sentence: String, cancellation: SpeechCancellation) -> [Float]? {
         guard let british = loadBritish(), let chunks = british.tokenChunks(for: sentence) else { return nil }
         var samples: [Float] = []
         for chunk in chunks {
-            guard !cancellation.isCancelled, let part = british.render(chunk, voice: voice, speed: speed) else { return nil }
+            guard !cancellation.isCancelled, let part = british.render(chunk) else { return nil }
             samples += part
         }
         return samples
     }
 
-    private func fallbackSamples(_ sentence: String, voice: BritishVoice, speed: Float,
-                                 cancellation: SpeechCancellation) -> [Float]? {
+    private func fallbackSamples(_ sentence: String, cancellation: SpeechCancellation) -> [Float]? {
         guard let engine = loadEngine(), !cancellation.isCancelled else { return nil }
 
         var config = SherpaOnnxGenerationConfig()
-        config.sid = voice.speaker
-        config.speed = speed
+        config.sid = EmmaVoice.speaker
+        config.speed = EmmaVoice.naturalSpeed
         config.silence_scale = 0.3
         let token = Unmanaged.passUnretained(cancellation).toOpaque()
         let audio = sentence.withCString { input in
