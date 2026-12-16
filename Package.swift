@@ -7,7 +7,6 @@ import PackageDescription
 let speechLibDir = ProcessInfo.processInfo.environment["NOTCHDOCK_SPEECH_LIBS"].flatMap { $0.isEmpty ? nil : $0 }
 let speechLinkerSettings: [LinkerSetting] = speechLibDir.map { path in
     [.unsafeFlags([
-        "-L", path, "-lsherpa-onnx-c-api",
         "-Xlinker", path + "/libonnxruntime.1.24.4.dylib",
         "-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"
     ])]

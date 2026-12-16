@@ -8,7 +8,7 @@ import Foundation
 /// The phonemizer inside sherpa-onnx sends raw eSpeak IPA to Kokoro (for example "a" + "ɪ"
 /// instead of the single symbol "I"), which the model was never trained on. That is why words
 /// sounded wrong. Sentences that contain a word missing from the dictionary return nil from
-/// `tokenChunks`, so the caller can fall back to the eSpeak path for that sentence only.
+/// `tokenChunks`, so the caller can fall back to the British macOS voice for that request.
 final class WordPronunciation {
     static let sampleRate: Int32 = 24_000
     private static let styleWidth = 256
@@ -271,9 +271,27 @@ final class WordPronunciation {
 }
 
 func pcmWave(samples: UnsafePointer<Float>, count: Int32, sampleRate: Int32) -> Data {
-    var wave = Data(count: Int(SherpaOnnxWaveFileSize(count)))
-    wave.withUnsafeMutableBytes { buffer in
-        SherpaOnnxWriteWaveToBuffer(samples, count, sampleRate, buffer.baseAddress?.assumingMemoryBound(to: CChar.self))
+    // Mono, signed 16-bit PCM. Keep the model output at its native sample rate.
+    let size = UInt32(count) * 2
+    var wave = Data(capacity: 44 + Int(size))
+    func append<T: FixedWidthInteger>(_ number: T) {
+        withUnsafeBytes(of: number.littleEndian) { wave.append(contentsOf: $0) }
+    }
+    wave.append(contentsOf: "RIFF".utf8)
+    append(size + 36)
+    wave.append(contentsOf: "WAVEfmt ".utf8)
+    append(UInt32(16))
+    append(UInt16(1))
+    append(UInt16(1))
+    append(sampleRate)
+    append(sampleRate * 2)
+    append(UInt16(2))
+    append(UInt16(16))
+    wave.append(contentsOf: "data".utf8)
+    append(size)
+    for sample in UnsafeBufferPointer(start: samples, count: Int(count)) {
+        let value = sample.isFinite ? min(1, max(-1, sample)) : 0
+        append(Int16(value * 32767))
     }
     return wave
 }

@@ -1,6 +1,6 @@
 # NotchDock release checks
 
-**Local testing passed on one Apple silicon Mac on 16 December 2026. Public distribution is still pending.** NotchDock stores each person’s data on their Mac. There is no shared NotchDock service to load-test. The checks below cover local behaviour. They cannot establish the crash rate across 10,000 Macs.
+**Local testing passed on one Apple silicon Mac on 16 December 2026. The GitHub preview is ad-hoc signed. Developer ID signing and notarisation are pending.** NotchDock stores each person’s data on their Mac. There is no shared NotchDock service to load-test. The checks below cover local behaviour. They cannot establish the crash rate across 10,000 Macs.
 
 ## What passed
 
@@ -21,6 +21,6 @@ Run `NOTCHDOCK_RENDER=1 bash script/check_all.sh` from the project folder with a
 
 1. **Check real Macs.** Try fresh installs and upgrades on each supported macOS version, on a Mac with a notch and on an external display. Exercise sleep, wake, a real midnight rollover, several hours of idle use and extended timer sessions. Check CPU, memory and energy use in Instruments.
 2. **Check permissions and integrations.** Test both approval and denial for Calendar, Reminders, microphone, Accessibility and browser automation. Use a test account to verify sync, recurring items and edits from another device. Listen to both speech variants, play back a recording, control a real YouTube tab and test login launch.
-3. **Choose a build.** The system-voice version needs no third-party voice pack. Before shipping Emma, verify redistribution rights and required notices for each library, model, dictionary and voice asset. Coding exercises currently rely on runtimes under `/opt/homebrew/bin`.
+3. **Choose a build.** The system-voice version needs no third-party voice pack. The Emma preview includes the model licence and third-party notices. Run `NOTCHDOCK_VOICE=neural bash script/package.sh --preview` to build and check the downloadable ZIP. Coding exercises currently rely on runtimes under `/opt/homebrew/bin`.
 4. **Sign and notarise.** Set `NOTCHDOCK_SIGN_IDENTITY` to the full Developer ID Application identity and run `NOTCHDOCK_VOICE=system bash script/package.sh --distribution` or select `neural`. The script signs the app, checks the hardened runtime and timestamp, and verifies the extracted archive. It does not submit the archive. Follow [Apple’s notarisation guidance](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution), staple the accepted ticket to the app, repackage it and test the downloaded build with Gatekeeper on a clean Mac. Local ad-hoc builds are for testing only.
 5. **Pilot the release.** Keep an earlier signed build and a verified data backup for rollback. Collect crash reports and reproducible issues from a small group with their consent. Expand in stages after checking for crashes, data loss and permission failures. Avoid collecting note content, study cards or file paths.

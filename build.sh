@@ -19,14 +19,13 @@ if [[ -z "${CLEAR_ENGLISH_ASSETS:-}" && ! -d "$assets" ]]; then
     libs="/Applications/NotchDock.app/Contents/Frameworks"
     model="/Applications/NotchDock.app/Contents/Resources/British Voices"
 fi
-libraries=(libsherpa-onnx-c-api.dylib libonnxruntime.1.24.4.dylib)
+libraries=(libonnxruntime.1.24.4.dylib)
 files=(model.onnx voices.bin tokens.txt lexicon-gb-en.txt LICENSE)
 pack_available() {
     [[ "$(uname -m)" == arm64 ]] || return 1
     local file
     for file in "${libraries[@]}"; do [[ -s "$libs/$file" ]] || return 1; done
     for file in "${files[@]}"; do [[ -s "$model/$file" ]] || return 1; done
-    [[ -d "$model/espeak-ng-data" ]]
 }
 if [[ "$voice" == auto ]]; then
     if pack_available && sw_vers -productVersion | awk -F. '{exit !($1>15 || ($1==15 && $2>=5))}'; then
@@ -72,7 +71,8 @@ if [[ "$voice" == neural ]]; then
         cp "$libs/$file" "$contents/Frameworks/"
         codesign "${sign[@]}" "$contents/Frameworks/$file"
     done
-    for file in "${files[@]}" espeak-ng-data; do cp -R "$model/$file" "$contents/Resources/British Voices/"; done
+    cp -R Resources/Notices "$contents/Resources/"
+    for file in "${files[@]}"; do cp "$model/$file" "$contents/Resources/British Voices/"; done
 fi
 
 plutil -lint "$contents/Info.plist"

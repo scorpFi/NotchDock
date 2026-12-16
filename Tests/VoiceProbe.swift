@@ -1,4 +1,5 @@
 import Foundation
+import AVFoundation
 
 // Called separately by script/check_voice.sh for a bundle with the optional voice pack.
 @main struct VoiceProbe {
@@ -16,6 +17,8 @@ import Foundation
             guard let wave = data, wave.count > 2000,
                   wave.prefix(4) == Data("RIFF".utf8), wave.dropFirst(44).contains(where: { $0 != 0 })
             else { preconditionFailure("No speech waveform was produced") }
+            let player = try! AVAudioPlayer(data: wave)
+            precondition(player.duration > 0 && player.numberOfChannels == 1)
             print("Rendered", wave.count, "bytes without playback")
         }
     }

@@ -1,12 +1,24 @@
 # NotchDock
 
+**[Download NotchDock with Emma, the British voice](https://github.com/scorpFi/NotchDock/releases/download/v2.0.1/NotchDock-British-Voice-arm64.zip)** · [Release notes and checksum](https://github.com/scorpFi/NotchDock/releases/tag/v2.0.1)
+
+**Preview for Apple silicon Macs running macOS 15.5 or later.** The ZIP includes the app and voice files. No build tools or separate speech downloads are needed.
+
 I wanted to start a timer, check my next meeting or jot down a thought without leaving the app I was using. With AI’s help, I built a small drawer that opens when I move the pointer over my MacBook’s notch.
 
 | Focus timer | Calendar |
 | --- | --- |
 | ![Focus timer in the notch](docs/screenshots/timer.png) | ![Calendar in the drawer](docs/screenshots/calendar.png) |
 
-**This is a personal experiment.** Build it locally with the voice on your Mac or add the optional British voice pack. There’s no public release here.
+## Install
+
+1. Download the ZIP above and double-click it to extract **NotchDock.app**.
+2. Quit any older copy. Drag **NotchDock** into **Applications** and open it.
+3. Move the pointer over the top centre of your screen. Open **Word** to try Emma.
+
+This preview is ad-hoc signed and has not been notarised by Apple. If macOS cannot verify the developer, review [Apple’s guidance](https://support.apple.com/en-us/102445). Only if you trust the download, go to **System Settings > Privacy & Security > Open Anyway** after trying to open the app. Stop if macOS reports damage or malware.
+
+Emma runs locally. If a passage includes words outside her dictionary, the app requests the Mac’s British English voice for that passage. Only running code examples requires separate Python or Node installations.
 
 ## Using the drawer
 

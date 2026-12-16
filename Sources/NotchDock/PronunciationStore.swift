@@ -526,6 +526,17 @@ final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegat
 
     func readAloud(_ text: String) { speak(String(text.prefix(300)), target: "library") }
 
+    private func speakWithSystemVoice(_ phrase: String, target: String) {
+        let synth = systemSpeech ?? AVSpeechSynthesizer()
+        systemSpeech = synth
+        synth.delegate = self
+        let utterance = AVSpeechUtterance(string: phrase)
+        utterance.voice = AVSpeechSynthesisVoice(language: "en-GB")
+        systemUtterance = utterance
+        playbackState = .generating(target: target)
+        synth.speak(utterance)
+    }
+
     private func speak(_ phrase: String, target: String) {
         stop()
         guard !phrase.isEmpty, phrase.utf8.count <= 4096 else {
@@ -533,14 +544,7 @@ final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegat
             return
         }
         guard isModelAvailable else {
-            let synth = systemSpeech ?? AVSpeechSynthesizer()
-            systemSpeech = synth
-            synth.delegate = self
-            let utterance = AVSpeechUtterance(string: phrase)
-            utterance.voice = AVSpeechSynthesisVoice(language: "en-GB")
-            systemUtterance = utterance
-            playbackState = .generating(target: target)
-            synth.speak(utterance)
+            speakWithSystemVoice(phrase, target: target)
             return
         }
         requestCounter += 1
@@ -551,17 +555,17 @@ final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegat
 
         speech.render(phrase, cancellation: cancellation) { [weak self] wave in
             Task { @MainActor [weak self] in
-                self?.handleRenderedAudio(wave, requestID: requestID, target: target)
+                self?.handleRenderedAudio(wave, phrase: phrase, requestID: requestID, target: target)
             }
         }
     }
 
-    private func handleRenderedAudio(_ wave: Data?, requestID: Int, target: String) {
+    private func handleRenderedAudio(_ wave: Data?, phrase: String, requestID: Int, target: String) {
         guard activeRequest?.id == requestID else { return }
         guard let wave, let audio = try? AVAudioPlayer(data: wave) else {
             activeRequest = nil
             player = nil
-            playbackState = .failed("Could not render speech.")
+            speakWithSystemVoice(phrase, target: target)
             return
         }
 
@@ -651,7 +655,7 @@ final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegat
     private static func resolveModelFolder() -> URL? {
         #if NOTCHDOCK_NEURAL
         guard let folder = Bundle.main.resourceURL?.appendingPathComponent("British Voices", isDirectory: true) else { return nil }
-        let required = ["model.onnx", "voices.bin", "tokens.txt", "lexicon-gb-en.txt", "espeak-ng-data"]
+        let required = ["model.onnx", "voices.bin", "tokens.txt", "lexicon-gb-en.txt"]
         if required.allSatisfy({ FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) }) {
             return folder
         }
