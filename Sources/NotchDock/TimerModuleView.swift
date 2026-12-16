@@ -44,7 +44,8 @@ struct TimerModuleView: View {
                         .foregroundStyle((store.didFinish ? Color.green : store.mode.accentColor).opacity(0.92))
 
                     Text(store.formattedRemaining)
-                        .font(.system(size: 32, weight: .bold, design: .monospaced))
+                        .font(DrawerType.serif(35)).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.8)
                         .foregroundStyle(.white)
                         .contentTransition(.numericText())
 

@@ -1,3 +1,4 @@
+#if NOTCHDOCK_NEURAL
 import CSpeechBridge
 import Foundation
 
@@ -276,3 +277,4 @@ func pcmWave(samples: UnsafePointer<Float>, count: Int32, sampleRate: Int32) -> 
     }
     return wave
 }
+#endif

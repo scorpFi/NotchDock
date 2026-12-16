@@ -6,9 +6,34 @@ final class HoverController: ObservableObject {
     @Published private(set) var isExpanded: Bool = false
     @Published var isPinned: Bool = false
     @Published private(set) var metrics: NotchLayoutMetrics
-    @Published var searching = false
+    @Published var incoming: MemoryCard?
+    enum Overlay { case tabs, search, cards, settings, settingsTabs }
+    @Published var overlay: Overlay?
+    var showingSettings: Bool { overlay == .settings || overlay == .settingsTabs }
+
+    func showSettings() {
+        if !isExpanded { toggleManual() }
+        let panel = NSApp.windows.first { $0 is NotchPanel }
+        panel?.makeFirstResponder(nil)
+        overlay = .settings
+        panel?.makeKey()
+    }
+
+    func dismissOverlay() {
+        overlay = overlay == .settingsTabs ? .settings : nil
+    }
+
+    var picking: Bool {
+        get { overlay == .tabs }
+        set { if newValue { overlay = .tabs } else if picking { overlay = nil } }
+    }
+    var searching: Bool {
+        get { overlay == .search }
+        set { if newValue { overlay = .search } else if searching { overlay = nil } }
+    }
     @Published var requestedModule: NotchModule?
 
+    var onCapture: (() -> Void)?
     var onMetricsChanged: ((NotchLayoutMetrics) -> Void)?
     var onExpansionChanged: ((Bool) -> Void)?
     var isEditingText: (() -> Bool)?
@@ -35,10 +60,10 @@ final class HoverController: ObservableObject {
     private var appNapActivity: NSObjectProtocol?
 
     init() {
-        let initialScreen = NotchLayoutMetrics.screenContaining(point: NSEvent.mouseLocation)
-            ?? NSScreen.main
-            ?? NSScreen.screens.first!
-        self.metrics = NotchLayoutMetrics.forScreen(initialScreen)
+        // Display reconfiguration can temporarily leave the screen list empty.
+        self.metrics = NotchLayoutMetrics.screenContaining(point: NSEvent.mouseLocation)
+            .map(NotchLayoutMetrics.forScreen)
+            ?? NotchLayoutMetrics(screenFrame: .zero, hasPhysicalNotch: false, notchWidth: 200, notchHeight: 30)
     }
 
     func start() {
@@ -78,20 +103,25 @@ final class HoverController: ObservableObject {
         }
 
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
-            guard let self, self.isExpanded, NSApp.modalWindow == nil else { return event }
+            guard let self, NSApp.modalWindow == nil else { return event }
             let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
             let key = event.charactersIgnoringModifiers?.lowercased()
-            if modifiers == [.command, .shift], key == "f" {
+            if modifiers == [.option, .command], key == "k" {
+                if !event.isARepeat { self.onCapture?() }
+                return nil
+            }
+            guard self.isExpanded else { return event }
+            if (modifiers == [.command, .shift] && key == "f") || (modifiers == .command && key == "k" && !(NSApp.keyWindow?.firstResponder is LinkTextView)) {
                 self.searching.toggle()
                 return nil
             }
-            if modifiers == .command, let key, let index = Int(key), (1...NotchModule.allCases.count).contains(index) {
+            if modifiers == .command, let key, let module = NotchModule.allCases.first(where: { $0.shortcut == key }) {
                 self.searching = false
-                self.requestedModule = NotchModule.allCases[index - 1]
+                self.requestedModule = module
                 return nil
             }
             if event.keyCode == 53 {
-                if self.searching { self.searching = false; return nil }
+                if self.overlay != nil { self.dismissOverlay(); return nil }
                 self.isPinned = false
                 self.collapseImmediately()
                 return nil
@@ -178,6 +208,11 @@ final class HoverController: ObservableObject {
         }
     }
 
+    static var quiet: Bool {
+        !UserDefaults.standard.bool(forKey: "allowFullscreen") &&
+            NSApp.currentSystemPresentationOptions.intersection([.fullScreen, .hideMenuBar]).isEmpty == false
+    }
+
     private func evaluatePointer() {
         let point = NSEvent.mouseLocation
 
@@ -191,7 +226,7 @@ final class HoverController: ObservableObject {
                 }
             }
 
-            if metrics.triggerRect.contains(point) {
+            if metrics.triggerRect.contains(point) && !Self.quiet {
                 if isDraggingFiles() {
                     openWorkItem?.cancel()
                     openWorkItem = nil
@@ -214,7 +249,7 @@ final class HoverController: ObservableObject {
                 waitingForDrawerEntry = false
             }
 
-            if isPinned || (isEditingText?() == true) || NSApp.modalWindow != nil {
+            if showingSettings || isPinned || (isEditingText?() == true) || NSApp.modalWindow != nil {
                 closeWorkItem?.cancel()
                 closeWorkItem = nil
                 return
@@ -235,7 +270,7 @@ final class HoverController: ObservableObject {
             guard let self else { return }
             self.openWorkItem = nil
             let point = NSEvent.mouseLocation
-            if self.metrics.triggerRect.contains(point) {
+            if self.metrics.triggerRect.contains(point) && !Self.quiet {
                 self.setExpanded(true)
             }
         }
@@ -248,7 +283,7 @@ final class HoverController: ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.closeWorkItem = nil
-            guard !self.isPinned, self.isEditingText?() != true, NSApp.modalWindow == nil else { return }
+            guard !self.showingSettings, !self.isPinned, self.isEditingText?() != true, NSApp.modalWindow == nil else { return }
             let point = NSEvent.mouseLocation
             if !self.metrics.expandedActiveRect.contains(point) && !self.metrics.triggerRect.contains(point) {
                 self.setExpanded(false)
@@ -266,7 +301,7 @@ final class HoverController: ObservableObject {
 
     private func setExpanded(_ expanded: Bool) {
         guard isExpanded != expanded else { return }
-        if expanded { waitingForTriggerExit = false } else { searching = false }
+        if expanded { waitingForTriggerExit = false } else { overlay = nil }
         isExpanded = expanded
         onExpansionChanged?(expanded)
     }

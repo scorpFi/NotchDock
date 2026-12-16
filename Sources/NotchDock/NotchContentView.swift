@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -9,20 +10,30 @@ struct NotchContentView: View {
     @ObservedObject var shelfStore: ShelfStore
     @ObservedObject var timerStore: TimerStore
     @ObservedObject var musicStore: MusicStore
+    @StateObject private var coding = ConceptStore(.coding)
+    @StateObject private var maths = ConceptStore()
     @ObservedObject var pronunciationStore: PronunciationStore
     @ObservedObject var launchAtLogin: LaunchAtLoginManager
+    @ObservedObject var memory: MemoryStore
+    @ObservedObject var tabs: DrawerTabs
     let onQuit: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage("startTab") private var startTab = NotchModule.today.rawValue
-    @AppStorage("hoverSpeed") private var hoverSpeed = "Standard"
-    @State private var selectedModule = NotchModule(rawValue: UserDefaults.standard.string(forKey: "startTab") ?? "") ?? .today
+    @AppStorage("showMusic") private var showMusic = false
+    @AppStorage("showMeetings") private var showMeetings = false
+    @AppStorage("compactProgress") private var compactProgress = true
+    @State private var now = Date()
     @State private var capture = ""
 
     private var metrics: NotchLayoutMetrics { hoverController.metrics }
     private var isExpanded: Bool { hoverController.isExpanded }
-    private var showCollapsedTimerPill: Bool { !isExpanded && timerStore.isPillVisible }
+    private var showCollapsedTimerPill: Bool { !isExpanded && !HoverController.quiet && (timerStore.isPillVisible || ambient != nil) }
     private var isDrawerVisible: Bool { isExpanded || showCollapsedTimerPill }
+
+    private var ambient: String? {
+        if showMeetings && calendarStore.todayEvents.contains(where: { !$0.isAllDay && (0...300).contains($0.startDate.timeIntervalSince(now)) }) { return "calendar" }
+        return showMusic && musicStore.nowPlaying?.isPlaying == true ? "waveform" : nil
+    }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -69,13 +80,46 @@ struct NotchContentView: View {
             height: metrics.windowFrame.height,
             alignment: .top
         )
+        .font(.drawerBody)
+        .environmentObject(memory)
+        .preferredColorScheme(.dark)
+        .onReceive(Timer.publish(every: 30, on: .main, in: .common).autoconnect()) { now = $0 }
+        .onChange(of: hoverController.incoming) { _, value in
+            guard let value else { return }
+            if memory.draft == nil { memory.draft = value }
+            else { memory.notice = "Finish your open capture first" }
+            hoverController.overlay = .cards
+            hoverController.incoming = nil
+        }
+        .onChange(of: notesStore.noteIDs, initial: true) { _, ids in
+            if !notesStore.loadFailed { tabs.reconcile(noteIDs: ids) }
+        }
+        .onChange(of: timerStore.isRunning) { _, running in
+            if !running && !timerStore.isPaused { finishFocus() }
+        }
+        .onChange(of: timerStore.isPaused) { _, paused in
+            if !paused && !timerStore.isRunning { finishFocus() }
+        }
+        .onAppear {
+            memory.connect(notesStore, maths, coding, pronunciationStore)
+            if !timerStore.isRunning && !timerStore.isPaused { finishFocus() }
+        }
         .onChange(of: hoverController.requestedModule) { _, requested in
             guard let requested else { return }
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
-                show(requested)
-            }
+            show(requested)
             hoverController.requestedModule = nil
         }
+    }
+
+    private func finishFocus() {
+        guard let id = memory.data.active else { return }
+        memory.change { data in
+            if timerStore.didFinish || timerStore.restoredCompletion, let index = data.sessions.firstIndex(where: { $0.id == id }) {
+                data.sessions[index].completed += 1
+            }
+            data.active = nil
+        }
+        timerStore.restoredCompletion = false
     }
 
     private var drawerShape: NotchShape {
@@ -90,7 +134,7 @@ struct NotchContentView: View {
             return metrics.expandedWidth
         }
         if showCollapsedTimerPill {
-            return metrics.hasPhysicalNotch ? (metrics.notchWidth + 148) : 118
+            return metrics.hasPhysicalNotch ? (metrics.notchWidth + 148) : 136
         }
         return metrics.hasPhysicalNotch ? metrics.notchWidth : 180
     }
@@ -113,10 +157,51 @@ struct NotchContentView: View {
 
                 moduleBody
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .disabled(hoverController.picking)
+                    .allowsHitTesting(!hoverController.picking)
+                    .accessibilityHidden(hoverController.picking)
+                    .overlay {
+                        if hoverController.picking { TabEditor(tabs: tabs, notes: notesStore, open: openTab) }
+                    }
+                    .overlay(alignment: .bottom) { MemoryNotice() }
                     .transition(.opacity)
             } else if showCollapsedTimerPill {
-                collapsedTimerPill
-                    .transition(.opacity)
+                if !timerStore.isPillVisible, let ambient {
+                    HStack {
+                        Spacer()
+                        Image(systemName: ambient).foregroundStyle(.mint).padding(.trailing, 30)
+                    }.frame(maxHeight: .infinity)
+                } else if compactProgress && timerStore.isRunning {
+                    HStack {
+                        ProgressView(value: timerStore.progress).tint(.orange).frame(width: 46)
+                        Spacer()
+                        Text(timerStore.formattedRemaining).font(.caption.monospacedDigit())
+                    }.padding(.horizontal, 12).frame(maxHeight: .infinity)
+                } else { collapsedTimerPill }
+            }
+        }
+        .opacity(hoverController.showingSettings ? 0 : 1)
+        .disabled(hoverController.showingSettings)
+        .allowsHitTesting(!hoverController.showingSettings)
+        .accessibilityHidden(hoverController.showingSettings)
+        .overlay {
+            if hoverController.showingSettings {
+                DrawerSettings(hover: hoverController, tabs: tabs, notes: notesStore, login: launchAtLogin,
+                               calendar: calendarStore, showMusic: $showMusic, showMeetings: $showMeetings,
+                               compactProgress: $compactProgress, open: openTab) {
+                    Button("Refresh All") {
+                        calendarStore.refreshAuthorizationStatus()
+                        remindersStore.refreshAuthorizationStatus()
+                        shelfStore.pruneMissingFiles()
+                        musicStore.refresh()
+                    }
+                    Divider()
+                    Button("Open Apple Calendar") { calendarStore.openAppleCalendarApp() }
+                    Button("Open Apple Reminders") { remindersStore.openAppleRemindersApp() }
+                    Button("Open YouTube Music") { musicStore.openYouTubeMusic() }
+                    Divider()
+                    Button("Quit NotchDock", action: onQuit)
+                }
             }
         }
         .padding(.horizontal, isExpanded ? 12 : 0)
@@ -183,29 +268,47 @@ struct NotchContentView: View {
         let topBarHeight = max(metrics.notchHeight, 36)
         let centerGap = metrics.hasPhysicalNotch ? (metrics.notchWidth + 16) : 24
 
+        let wing = (metrics.expandedWidth - 56 - centerGap) / 2
+        let trailing = tabs.trailing(in: wing)
         return HStack(spacing: 0) {
-            // Left wing: modular tabs
-            HStack(spacing: metrics.notchWidth > 245 ? 0 : 2) {
-                ForEach(NotchModule.allCases) { module in
-                    moduleTabButton(module)
-                }
+            TabBar(tabs: tabs, notes: notesStore.notes, width: wing, editing: hoverController.picking,
+                   obscured: hoverController.overlay != nil, open: openTab) {
+                let panel = NSApp.windows.first(where: { $0 is NotchPanel })
+                panel?.makeFirstResponder(nil)
+                panel?.makeKey()
+                hoverController.picking.toggle()
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
 
             // Dead-center spacer so nothing overlaps the physical camera notch
             Spacer()
                 .frame(width: centerGap)
 
             // Right wing: utility controls
-            HStack(spacing: 6) {
-                Text(hoverController.searching ? "Search" : selectedModule.title)
-                    .font(.drawerLabel)
-                    .foregroundStyle(selectedModule.tint)
-                    .lineLimit(1)
-                    .padding(.trailing, 6)
-                    .accessibilityHidden(true)
-                Divider().frame(height: 14).background(.white.opacity(0.14)).padding(.trailing, 5)
-
+            HStack(spacing: 4) {
+                if hoverController.overlay == .cards {
+                    Button("Done") { hoverController.overlay = nil }
+                        .buttonStyle(.plain).font(.drawerLabel).foregroundStyle(.mint)
+                } else {
+                    HStack(spacing: 2) {
+                        ForEach(trailing) { tab in
+                            DrawerTabButton(tabs: tabs, notes: notesStore.notes, tab: tab,
+                                            obscured: hoverController.overlay != nil, open: openTab)
+                        }
+                    }
+                }
+                Menu {
+                    ForEach(NotchModule.tools) { tool in
+                        Button { show(tool) } label: {
+                            Label(tool.title + "  ⌘" + tool.shortcut, systemImage: tool.systemImage)
+                        }
+                    }
+                } label: {
+                    Image(systemName: "square.grid.2x2").drawerIcon()
+                        .foregroundStyle(hoverController.overlay == nil && tabs.selected != .tool(.today)
+                                         && !tabs.pinned.contains(tabs.selected) ? tabs.selected.tint : .white)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("All tools").help("Open a tool without adding a tab")
                 Button {
                     hoverController.searching.toggle()
                     if hoverController.searching { NSApp.windows.first(where: { $0 is NotchPanel })?.makeKey() }
@@ -217,20 +320,6 @@ struct NotchContentView: View {
                 }
                 .buttonStyle(DrawerButtonStyle())
                 .help("Search NotchDock (⇧⌘F)")
-
-                Button {
-                    calendarStore.refreshAuthorizationStatus()
-                    remindersStore.refreshAuthorizationStatus()
-                    shelfStore.pruneMissingFiles()
-                    musicStore.refresh()
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .foregroundStyle(.white.opacity(0.72))
-                        .drawerIcon()
-                        .background(Color.white.opacity(0.08), in: Circle())
-                }
-                .buttonStyle(DrawerButtonStyle())
-                .help("Refresh All")
 
                 Button {
                     hoverController.isPinned.toggle()
@@ -246,52 +335,15 @@ struct NotchContentView: View {
                 .buttonStyle(DrawerButtonStyle())
                 .help(hoverController.isPinned ? "Unpin Drawer" : "Keep Drawer Open")
 
-                Menu {
-                    Picker("Start on launch", selection: $startTab) {
-                        ForEach(NotchModule.allCases) { Text($0.title).tag($0.rawValue) }
-                    }
-                    Picker("Hover speed", selection: $hoverSpeed) {
-                        ForEach(["Fast", "Standard", "Relaxed"], id: \.self) { Text($0) }
-                    }
-                    Divider()
-                    Button("Open Apple Calendar") {
-                        calendarStore.openAppleCalendarApp()
-                    }
-                    Button("Open Apple Reminders") {
-                        remindersStore.openAppleRemindersApp()
-                    }
-                    Button("Open YouTube Music") {
-                        musicStore.openYouTubeMusic()
-                    }
-                    Button("Refresh All") {
-                        calendarStore.refreshAuthorizationStatus()
-                        remindersStore.refreshAuthorizationStatus()
-                        shelfStore.pruneMissingFiles()
-                        musicStore.refresh()
-                    }
-                    Divider()
-                    Button {
-                        launchAtLogin.toggle()
-                    } label: {
-                        Label(
-                            launchAtLogin.isEnabled ? "Launch at Login (On)" : "Launch at Login",
-                            systemImage: launchAtLogin.isEnabled ? "checkmark" : ""
-                        )
-                    }
-                    Divider()
-                    Button("Quit NotchDock") {
-                        onQuit()
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .foregroundStyle(.white.opacity(0.72))
+                Button(action: hoverController.showSettings) {
+                    Image(systemName: "gearshape")
+                        .foregroundStyle(.white)
                         .drawerIcon()
                         .background(Color.white.opacity(0.08), in: Circle())
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help("NotchDock Options")
+                .buttonStyle(DrawerButtonStyle())
+                .accessibilityLabel("Settings")
+                .help("Settings (⌘,)")
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
@@ -303,74 +355,59 @@ struct NotchContentView: View {
         }
     }
 
-    private func activityColor(for module: NotchModule) -> Color? {
-        switch module {
-        case .music where musicStore.nowPlaying?.isPlaying == true: .red
-        case .timer where timerStore.isRunning: timerStore.mode.accentColor
-        case .shelf where !shelfStore.items.isEmpty && selectedModule != module: .blue
-        case .pronunciation where pronunciationStore.isBusy: .teal
-        default: nil
-        }
-    }
-
-    private func moduleTabButton(_ module: NotchModule) -> some View {
-        let selected = selectedModule == module && !hoverController.searching
-        return Button {
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
-                show(module)
-            }
-        } label: {
-            Image(systemName: module.systemImage)
-                .drawerIcon()
-                .overlay(alignment: .topTrailing) {
-                    if let color = activityColor(for: module) {
-                        Circle().fill(color).frame(width: 6, height: 6)
-                            .overlay(Circle().stroke(.black, lineWidth: 1))
-                            .padding(1)
-                    }
-                }
-                .foregroundStyle(selected ? module.tint : Color.white.opacity(0.76))
-                .background(selected ? module.tint.opacity(0.17) : Color.clear, in: Capsule())
-        }
-        .buttonStyle(DrawerButtonStyle())
-        .accessibilityLabel(module.title)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(module.title + " (⌘" + String((NotchModule.allCases.firstIndex(of: module) ?? 0) + 1) + ")")
-    }
-
     private func show(_ module: NotchModule) {
-        hoverController.searching = false
-        selectedModule = module
+        openTab(.tool(module))
+    }
+
+    private func openTab(_ tab: DrawerTab) {
+        let panel = NSApp.windows.first(where: { $0 is NotchPanel })
+        if tabs.selected != tab || hoverController.overlay != nil {
+            panel?.makeFirstResponder(nil)
+        }
+        hoverController.overlay = nil
+        tabs.selected = tab
+        panel?.makeKey()
     }
 
     @ViewBuilder
     private var moduleBody: some View {
         if hoverController.searching {
-            DockSearch(calendar: calendarStore, reminders: remindersStore, notes: notesStore,
-                       shelf: shelfStore, timer: timerStore, open: show, close: { hoverController.searching = false })
+            DockSearch(tabs: tabs, openTab: openTab, calendar: calendarStore, reminders: remindersStore,
+                       notes: notesStore, shelf: shelfStore, timer: timerStore, open: show,
+                       close: { hoverController.searching = false })
+        } else if hoverController.overlay == .cards {
+            LibraryView(speech: pronunciationStore, reminders: remindersStore, maths: maths, coding: coding, notes: notesStore, open: show)
         } else {
-            selectedContent
+            ToolContent(module: tabs.selected.module, calendar: calendarStore, notes: notesStore) {
+                switch tabs.selected {
+                case .scratchpad(let id):
+                    NotesModuleView(store: notesStore, scratchpadID: id).id(id)
+                case .tool(let module):
+                    selectedContent(module)
+                }
+            }
         }
     }
 
     @ViewBuilder
-    private var selectedContent: some View {
-        switch selectedModule {
+    private func selectedContent(_ module: NotchModule) -> some View {
+        switch module {
         case .today:
             TodayView(calendar: calendarStore, reminders: remindersStore, timer: timerStore,
                       music: musicStore, notes: notesStore, capture: $capture, open: show)
-        case .calendar:
-            CalendarModuleView(store: calendarStore)
+        case .calendar, .notes: EmptyView()
         case .reminders:
             RemindersModuleView(store: remindersStore)
-        case .notes:
-            NotesModuleView(store: notesStore)
         case .shelf:
             ShelfModuleView(store: shelfStore)
         case .timer:
             TimerModuleView(store: timerStore)
         case .music:
             MusicModuleView(store: musicStore)
+        case .coding:
+            ConceptModuleView(store: coding)
+        case .maths:
+            ConceptModuleView(store: maths)
         case .pronunciation:
             PronunciationModuleView(store: pronunciationStore)
         }

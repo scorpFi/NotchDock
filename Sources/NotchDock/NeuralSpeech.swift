@@ -1,4 +1,6 @@
+#if NOTCHDOCK_NEURAL
 import CSpeechBridge
+#endif
 import Foundation
 import os
 
@@ -16,6 +18,7 @@ final class SpeechCancellation: Sendable {
 }
 
 final class NeuralSpeech: @unchecked Sendable {
+    #if NOTCHDOCK_NEURAL
     private static let sentenceGap = 0.22
 
     private let queue = DispatchQueue(label: "local.notchdock.pronunciation.synthesis", qos: .userInitiated)
@@ -147,4 +150,14 @@ final class NeuralSpeech: @unchecked Sendable {
               let samples = output.samples else { return nil }
         return Array(UnsafeBufferPointer(start: samples, count: Int(output.n)))
     }
+    #else
+    init(modelFolder: URL?) {}
+    func ipa(for text: String, completion: @escaping @Sendable (String?) -> Void) {
+        completion(nil)
+    }
+    func render(_ text: String, cancellation: SpeechCancellation,
+                completion: @escaping @Sendable (Data?) -> Void) {
+        completion(nil)
+    }
+    #endif
 }

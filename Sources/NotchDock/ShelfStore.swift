@@ -51,87 +51,92 @@ struct ShelfItem: Identifiable, Codable, Equatable, Sendable {
 final class ShelfStore: ObservableObject {
     @Published private(set) var items: [ShelfItem] = []
 
-    private let storageURL: URL
+    private var snapshot: LocalSnapshot
     private let shelfFilesDirectory: URL
-    private var thumbnailCache: [String: NSImage] = [:]
+    private let thumbnails = PreviewCache(maxPixels: 192)
+    @Published private(set) var problem: String?
+    @Published private(set) var importing = false
+    private var loadFailed = false
+    private var queue: [URL] = []
+    private var pruning = false
 
-    init() {
+    init(directory: URL? = nil) {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        let dir = appSupport.appendingPathComponent("NotchDock", isDirectory: true)
-        self.storageURL = dir.appendingPathComponent("shelf.json")
-        self.shelfFilesDirectory = dir.appendingPathComponent("ShelfFiles", isDirectory: true)
+        let dir = directory ?? appSupport.appendingPathComponent("NotchDock", isDirectory: true)
+        snapshot = LocalSnapshot(dir.appendingPathComponent("shelf.json"))
+        shelfFilesDirectory = dir.appendingPathComponent("ShelfFiles", isDirectory: true)
         loadItems()
     }
 
     func addFiles(_ urls: [URL]) {
-        var changed = false
-        for rawURL in urls {
-            let sourceURL = rawURL.standardizedFileURL
-            guard sourceURL.isFileURL, FileManager.default.fileExists(atPath: sourceURL.path) else { continue }
-
-            // Ignore files already inside NotchDock's own permanent shelf vault
-            if isManagedPath(sourceURL.path) {
-                continue
-            }
-
-            // If the same source file is dropped again, refresh its stored copy in place
-            if let existingIndex = items.firstIndex(where: { $0.originalPath == sourceURL.path }) {
-                let existing = items[existingIndex]
-                if let storedURL = storeCopy(from: sourceURL, id: existing.id) {
-                    thumbnailCache.removeValue(forKey: existing.path)
-                    let updated = ShelfItem(
-                        id: existing.id,
-                        url: storedURL,
-                        originalPath: sourceURL.path,
-                        addedAt: Date()
-                    )
-                    items.remove(at: existingIndex)
-                    items.insert(updated, at: 0)
-                    changed = true
+        guard !loadFailed, !urls.isEmpty else { return }
+        queue.append(contentsOf: urls)
+        guard !importing else { return }
+        importing = true
+        problem = nil
+        Task {
+            defer { importing = false }
+            while !queue.isEmpty {
+                let batch = queue
+                queue = []
+                let folder = shelfFilesDirectory
+                let copies = await Task.detached(priority: .userInitiated) {
+                    var seen = Set<String>()
+                    return batch.filter { seen.insert($0.standardizedFileURL.path).inserted }
+                        .map { Self.storeCopy(from: $0.standardizedFileURL, in: folder) }
+                }.value
+                let added = copies.compactMap { $0 }
+                let paths = Set(added.compactMap(\.originalPath))
+                let replaced = items.filter { paths.contains($0.originalPath ?? $0.path) }
+                let next = added.reversed() + items.filter { !paths.contains($0.originalPath ?? $0.path) }
+                if !added.isEmpty {
+                    if commit(next) {
+                        for item in replaced { trashManagedCopy(item) }
+                    } else {
+                        for item in added { trashManagedCopy(item) }
+                        continue
+                    }
                 }
-                continue
+                if added.count != copies.count {
+                    problem = "Some files could not be copied. Check the source and available space."
+                }
             }
-
-            let newID = UUID()
-            if let storedURL = storeCopy(from: sourceURL, id: newID) {
-                items.insert(ShelfItem(id: newID, url: storedURL, originalPath: sourceURL.path), at: 0)
-                changed = true
-            }
-        }
-        if changed {
-            persist()
         }
     }
 
     func removeItem(id: UUID) {
-        let removed = items.filter { $0.id == id }
-        for item in removed {
-            thumbnailCache.removeValue(forKey: item.path)
-            deleteManagedStorage(for: item)
-        }
-        items.removeAll { $0.id == id }
-        persist()
+        guard !importing, let item = items.first(where: { $0.id == id }),
+              commit(items.filter { $0.id != id }) else { return }
+        trashManagedCopy(item)
     }
 
     func clearAll() {
-        for item in items {
-            deleteManagedStorage(for: item)
-        }
-        items.removeAll()
-        thumbnailCache.removeAll()
-        persist()
+        guard !importing else { return }
+        let removed = items
+        guard commit([]) else { return }
+        for item in removed { trashManagedCopy(item) }
     }
 
     func pruneMissingFiles() {
-        let before = items.count
-        let missing = items.filter { !FileManager.default.fileExists(atPath: $0.path) }
-        for item in missing {
-            thumbnailCache.removeValue(forKey: item.path)
-        }
-        items.removeAll { !FileManager.default.fileExists(atPath: $0.path) }
-        if items.count != before {
-            persist()
+        guard !pruning, !items.isEmpty else { return }
+        pruning = true
+        let snapshot = items
+        Task {
+            defer { pruning = false }
+            let missing = await Task.detached(priority: .utility) {
+                Set(snapshot.compactMap { item -> UUID? in
+                    do {
+                        _ = try FileManager.default.attributesOfItem(atPath: item.path)
+                    } catch CocoaError.fileReadNoSuchFile {
+                        return item.id
+                    } catch {
+                        // A permission or I/O error does not mean a file is gone.
+                    }
+                    return nil
+                })
+            }.value
+            if !missing.isEmpty { _ = commit(items.filter { !missing.contains($0.id) }) }
         }
     }
 
@@ -156,17 +161,8 @@ final class ShelfStore: ObservableObject {
     }
 
     func previewImage(for item: ShelfItem) -> NSImage {
-        if let cached = thumbnailCache[item.path] {
-            return cached
-        }
-        let image: NSImage
-        if item.isImage, let loaded = NSImage(contentsOf: item.url) {
-            image = loaded
-        } else {
-            image = NSWorkspace.shared.icon(forFile: item.path)
-        }
-        thumbnailCache[item.path] = image
-        return image
+        if item.isImage, let image = thumbnails.image(at: item.url) { return image }
+        return NSWorkspace.shared.icon(forFile: item.path)
     }
 
     func handleDrop(providers: [NSItemProvider]) -> Bool {
@@ -195,97 +191,90 @@ final class ShelfStore: ObservableObject {
         return accepted
     }
 
-    private func isManagedPath(_ path: String) -> Bool {
-        let managedRoot = shelfFilesDirectory.standardizedFileURL.path
-        let candidate = URL(fileURLWithPath: path).standardizedFileURL.path
-        return candidate.hasPrefix(managedRoot + "/")
-    }
-
-    private func storeCopy(from sourceURL: URL, id: UUID) -> URL? {
+    // Import into a fresh UUID directory. A failed refresh must leave the old copy intact.
+    private nonisolated static func storeCopy(from source: URL, in folder: URL) -> ShelfItem? {
+        guard source.isFileURL else { return nil }
         let fm = FileManager.default
-        let itemDir = shelfFilesDirectory.appendingPathComponent(id.uuidString, isDirectory: true)
-        let destURL = itemDir.appendingPathComponent(sourceURL.lastPathComponent)
-        let stagingURL = itemDir.appendingPathComponent(".staging-\(UUID().uuidString)")
-
+        let id = UUID()
+        let directory = folder.appendingPathComponent(id.uuidString, isDirectory: true)
+        let destination = directory.appendingPathComponent(source.lastPathComponent)
         do {
-            try fm.createDirectory(at: itemDir, withIntermediateDirectories: true)
-            try fm.copyItem(at: sourceURL, to: stagingURL)
-            if fm.fileExists(atPath: destURL.path) {
-                try fm.removeItem(at: destURL)
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            let resolved = source.resolvingSymlinksInPath()
+            let root = folder.resolvingSymlinksInPath()
+            let attributes = try fm.attributesOfItem(atPath: resolved.path)
+            var relation = FileManager.URLRelationship.other
+            try fm.getRelationship(&relation, ofDirectoryAt: root, toItemAt: resolved)
+            guard relation == .other else { return nil }
+            if attributes[.type] as? FileAttributeType == .typeDirectory {
+                try fm.getRelationship(&relation, ofDirectoryAt: resolved, toItemAt: root)
+                guard relation == .other else { return nil }
             }
-            try fm.moveItem(at: stagingURL, to: destURL)
-            return destURL
+            try fm.createDirectory(at: directory, withIntermediateDirectories: false)
+            do {
+                try fm.copyItem(at: resolved, to: destination)
+            } catch {
+                try? fm.trashItem(at: directory, resultingItemURL: nil)
+                return nil
+            }
+            return ShelfItem(id: id, url: destination, originalPath: source.path)
         } catch {
-            try? fm.removeItem(at: stagingURL)
             return nil
         }
     }
 
-    private func deleteManagedStorage(for item: ShelfItem) {
-        guard isManagedPath(item.path) else { return }
-        let fm = FileManager.default
-        let parentDir = item.url.deletingLastPathComponent()
-        if parentDir.lastPathComponent == item.id.uuidString,
-           parentDir.deletingLastPathComponent().standardizedFileURL.path == shelfFilesDirectory.standardizedFileURL.path {
-            try? fm.removeItem(at: parentDir)
-        } else {
-            try? fm.removeItem(at: item.url)
+    private func trashManagedCopy(_ item: ShelfItem) {
+        thumbnails.invalidate(item.url)
+        let directory = item.url.standardizedFileURL.deletingLastPathComponent()
+        let root = shelfFilesDirectory.standardizedFileURL
+        guard directory.lastPathComponent == item.id.uuidString,
+              directory.deletingLastPathComponent().path == root.path,
+              directory.resolvingSymlinksInPath().path == root.resolvingSymlinksInPath().appendingPathComponent(item.id.uuidString).path
+        else { return }
+        do {
+            try FileManager.default.trashItem(at: directory, resultingItemURL: nil)
+        } catch {
+            problem = "The old copy is still in the ShelfFiles folder."
         }
     }
 
     private func loadItems() {
-        guard FileManager.default.fileExists(atPath: storageURL.path) else { return }
         do {
-            let data = try Data(contentsOf: storageURL)
+            let data = try snapshot.load()
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
-            let decoded = try decoder.decode([ShelfItem].self, from: data)
-
-            var migratedItems: [ShelfItem] = []
-            var didMutate = false
-
-            for item in decoded {
-                guard FileManager.default.fileExists(atPath: item.path) else {
-                    didMutate = true
-                    continue
-                }
-                if isManagedPath(item.path) {
-                    migratedItems.append(item)
-                } else if let storedURL = storeCopy(from: item.url, id: item.id) {
-                    migratedItems.append(
-                        ShelfItem(
-                            id: item.id,
-                            url: storedURL,
-                            originalPath: item.originalPath ?? item.path,
-                            addedAt: item.addedAt
-                        )
-                    )
-                    didMutate = true
-                } else {
-                    migratedItems.append(item)
-                }
+            let stored = try decoder.decode([ShelfItem].self, from: data)
+            guard Set(stored.map(\.id)).count == stored.count,
+                  stored.allSatisfy({ $0.path.hasPrefix("/") && !$0.path.contains("\0") }) else {
+                throw CocoaError(.fileReadCorruptFile)
             }
-
-            items = migratedItems
-            if didMutate {
-                persist()
-            }
+            items = stored
+            let root = shelfFilesDirectory.standardizedFileURL.path + "/"
+            let legacy = stored.filter { !$0.url.standardizedFileURL.path.hasPrefix(root) && $0.originalPath == nil }
+            addFiles(legacy.map(\.url))
+        } catch CocoaError.fileReadNoSuchFile {
+            return
         } catch {
-            items = []
+            loadFailed = true
+            problem = "Could not read shelf.json. Your files are unchanged. Check the file and reopen NotchDock."
         }
     }
 
-    private func persist() {
+    private func commit(_ next: [ShelfItem]) -> Bool {
+        guard !loadFailed else { return false }
         do {
-            let dir = storageURL.deletingLastPathComponent()
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             encoder.dateEncodingStrategy = .iso8601
-            let data = try encoder.encode(items)
-            try data.write(to: storageURL, options: .atomic)
+            try snapshot.save(encoder.encode(next))
+            items = next
+            if !importing { problem = nil }
+            return true
+        } catch CocoaError.fileWriteFileExists {
+            problem = "Shelf changed on disk. Reopen NotchDock before making changes."
+            return false
         } catch {
-            // Keep in-memory state if disk write fails
+            problem = "Could not save the shelf. Check available space and folder permissions."
+            return false
         }
     }
 }

@@ -16,7 +16,7 @@ struct DailyWordEntry: Codable, Equatable, Identifiable, Sendable {
     var imageFileName: String?
 }
 
-private enum OfflineDictionary {
+enum OfflineDictionary {
     static func define(_ rawWord: String) -> String? {
         let trimmed = rawWord.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !trimmed.contains("\n") else { return nil }
@@ -74,7 +74,7 @@ private enum OfflineDictionary {
 }
 
 @MainActor
-final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegate {
+final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
     enum PlaybackState: Equatable {
         case idle
         case generating(target: String)
@@ -88,14 +88,18 @@ final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegat
 
     @Published private(set) var currentWord: DailyWordEntry?
     @Published private(set) var pastWords: [DailyWordEntry] = []
+    private(set) var loadError: String?
 
     @Published private(set) var playbackState: PlaybackState = .idle
     @Published private(set) var isModelAvailable: Bool
 
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
     private let speech: NeuralSpeech
     private let imagesDirectory: URL
-    private var imageCache: [String: NSImage] = [:]
+    private let imageCache = PreviewCache(maxPixels: 512)
+    private var wordRevision = UUID()
+    private var systemSpeech: AVSpeechSynthesizer?
+    private var systemUtterance: AVSpeechUtterance?
     private var requestCounter = 0
     private var activeRequest: (id: Int, target: String, cancellation: SpeechCancellation)?
     private var player: AVAudioPlayer?
@@ -114,10 +118,11 @@ final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegat
         }
     }
 
-    override init() {
+    init(defaults: UserDefaults = .standard, imagesDirectory: URL? = nil) {
+        self.defaults = defaults
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        self.imagesDirectory = appSupport
+        self.imagesDirectory = imagesDirectory ?? appSupport
             .appendingPathComponent("NotchDock", isDirectory: true)
             .appendingPathComponent("WordImages", isDirectory: true)
 
@@ -154,27 +159,31 @@ final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegat
         imageFileName: String? = nil
     ) {
         let trimmed = rawWord.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard loadError == nil, !trimmed.isEmpty else { return }
 
         let suppliedMeaning = rawMeaning.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedMeaning = suppliedMeaning.isEmpty ? (OfflineDictionary.define(trimmed) ?? "") : suppliedMeaning
         let resolvedSentence = rawSentence.trimmingCharacters(in: .whitespacesAndNewlines)
 
+        // Saving must not wait behind a long speech render or revive an old selection.
+        let revision = UUID()
+        wordRevision = revision
+        let ipa = currentWord?.word == trimmed ? currentWord?.ipa ?? "" : ""
+        commitDailyWord(word: trimmed, ipa: ipa, meaning: resolvedMeaning,
+                        sentence: resolvedSentence, imageFileName: imageFileName)
         speech.ipa(for: trimmed) { [weak self] ipa in
-            let resolvedIPA = ipa ?? ""
+            guard let ipa else { return }
             Task { @MainActor [weak self] in
-                self?.commitDailyWord(
-                    word: trimmed,
-                    ipa: resolvedIPA,
-                    meaning: resolvedMeaning,
-                    sentence: resolvedSentence,
-                    imageFileName: imageFileName
-                )
+                guard let self, self.wordRevision == revision, self.currentWord?.word == trimmed else { return }
+                self.currentWord?.ipa = ipa
+                self.persistWords()
             }
         }
     }
 
     func selectPastWord(_ entry: DailyWordEntry) {
+        guard loadError == nil else { return }
+        wordRevision = UUID()
         stop()
         pastWords.removeAll { $0.word.caseInsensitiveCompare(entry.word) == .orderedSame }
         if let existing = currentWord {
@@ -183,13 +192,14 @@ final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegat
         let today = Self.todayStamp()
         var restored = entry
         restored.chosenDate = today
-        restored.practiceCount = 0
+        if restored.lastPracticedDate != today { restored.practiceCount = 0 }
         restored.lastPracticedDate = today
         currentWord = restored
         persistWords()
     }
 
     func deletePastWord(_ entry: DailyWordEntry) {
+        guard loadError == nil else { return }
         pastWords.removeAll { $0.word.caseInsensitiveCompare(entry.word) == .orderedSame }
         persistWords()
         cleanupUnusedImage(entry.imageFileName)
@@ -198,21 +208,15 @@ final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegat
     // MARK: - Word Images
 
     func imageURL(for fileName: String?) -> URL? {
-        guard let fileName, !fileName.isEmpty else { return nil }
+        guard let fileName, !fileName.contains("/"), !fileName.contains("\0"),
+              Self.supportedImageExtensions.contains((fileName as NSString).pathExtension.lowercased()),
+              UUID(uuidString: (fileName as NSString).deletingPathExtension) != nil else { return nil }
         return imagesDirectory.appendingPathComponent(fileName)
     }
 
     func image(for fileName: String?) -> NSImage? {
-        guard let fileName, !fileName.isEmpty else { return nil }
-        if let cached = imageCache[fileName] {
-            return cached
-        }
-        guard let url = imageURL(for: fileName),
-              let loaded = NSImage(contentsOf: url) else {
-            return nil
-        }
-        imageCache[fileName] = loaded
-        return loaded
+        guard let url = imageURL(for: fileName) else { return nil }
+        return imageCache.image(at: url)
     }
 
     func openImage(for fileName: String?) {
@@ -222,7 +226,7 @@ final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegat
     }
 
     func setCurrentWordImage(_ fileName: String?) {
-        guard var entry = currentWord else { return }
+        guard loadError == nil, var entry = currentWord else { return }
         let previous = entry.imageFileName
         guard previous != fileName else { return }
         entry.imageFileName = fileName
@@ -283,7 +287,6 @@ final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegat
             } else {
                 return nil
             }
-            imageCache[fileName] = loaded
             return fileName
         } catch {
             return nil
@@ -297,7 +300,6 @@ final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegat
         do {
             try FileManager.default.createDirectory(at: imagesDirectory, withIntermediateDirectories: true)
             try data.write(to: destURL, options: .atomic)
-            imageCache[fileName] = image
             return fileName
         } catch {
             return nil
@@ -351,16 +353,17 @@ final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegat
     }
 
     func cleanupUnusedImage(_ fileName: String?) {
-        guard let fileName, !fileName.isEmpty else { return }
+        guard loadError == nil, let fileName, !fileName.isEmpty else { return }
         if currentWord?.imageFileName == fileName { return }
         if pastWords.contains(where: { $0.imageFileName == fileName }) { return }
-        imageCache.removeValue(forKey: fileName)
         if let url = imageURL(for: fileName) {
-            try? FileManager.default.removeItem(at: url)
+            imageCache.invalidate(url)
+            try? FileManager.default.trashItem(at: url, resultingItemURL: nil)
         }
     }
 
     func refreshDayRollover() {
+        guard loadError == nil else { return }
         let today = Self.todayStamp()
         if var word = currentWord, word.lastPracticedDate != today {
             word.practiceCount = 0
@@ -394,7 +397,6 @@ final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegat
         if activeTarget == "word" {
             stop()
         } else {
-            recordPractice()
             speak(word, target: "word")
         }
     }
@@ -420,6 +422,8 @@ final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegat
     func stop() {
         activeRequest?.cancellation.cancel()
         activeRequest = nil
+        systemUtterance = nil
+        systemSpeech?.stopSpeaking(at: .immediate)
         player?.stop()
         player = nil
         playbackState = .idle
@@ -484,24 +488,31 @@ final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegat
             word.practiceCount = 0
             word.lastPracticedDate = today
         }
-        word.practiceCount += 1
+        if word.practiceCount < Int.max { word.practiceCount += 1 }
         currentWord = word
         persistWords()
     }
 
     private func loadSavedWords() {
         let decoder = JSONDecoder()
-        if let data = defaults.data(forKey: Self.currentWordKey),
-           let decoded = try? decoder.decode(DailyWordEntry.self, from: data) {
-            currentWord = decoded
-        }
-        if let data = defaults.data(forKey: Self.pastWordsKey),
-           let decoded = try? decoder.decode([DailyWordEntry].self, from: data) {
-            pastWords = decoded
+        do {
+            func read<T: Decodable>(_ type: T.Type, key: String) throws -> T? {
+                guard let raw = defaults.object(forKey: key) else { return nil }
+                guard let bytes = raw as? Data else { throw CocoaError(.fileReadCorruptFile) }
+                return try decoder.decode(type, from: bytes)
+            }
+            let word = try read(DailyWordEntry.self, key: Self.currentWordKey)
+            let history = try read([DailyWordEntry].self, key: Self.pastWordsKey) ?? []
+            guard Set(history.map(\.id)).count == history.count else { throw CocoaError(.fileReadCorruptFile) }
+            currentWord = word
+            pastWords = history
+        } catch {
+            loadError = "Could not load your vocabulary. The original data is unchanged."
         }
     }
 
     private func persistWords() {
+        guard loadError == nil else { return }
         let encoder = JSONEncoder()
         if let currentWord, let data = try? encoder.encode(currentWord) {
             defaults.set(data, forKey: Self.currentWordKey)
@@ -513,13 +524,25 @@ final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegat
         }
     }
 
+    func readAloud(_ text: String) { speak(String(text.prefix(300)), target: "library") }
+
     private func speak(_ phrase: String, target: String) {
-        guard isModelAvailable else {
-            playbackState = .failed("British voice assets are missing.")
+        stop()
+        guard !phrase.isEmpty, phrase.utf8.count <= 4096 else {
+            playbackState = .failed("Choose a shorter passage to hear it.")
             return
         }
-
-        stop()
+        guard isModelAvailable else {
+            let synth = systemSpeech ?? AVSpeechSynthesizer()
+            systemSpeech = synth
+            synth.delegate = self
+            let utterance = AVSpeechUtterance(string: phrase)
+            utterance.voice = AVSpeechSynthesisVoice(language: "en-GB")
+            systemUtterance = utterance
+            playbackState = .generating(target: target)
+            synth.speak(utterance)
+            return
+        }
         requestCounter += 1
         let requestID = requestCounter
         let cancellation = SpeechCancellation()
@@ -545,11 +568,38 @@ final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegat
         audio.delegate = self
         player = audio
         if audio.play() {
+            if target == "word" { recordPractice() }
             playbackState = .playing(target: target)
         } else {
             activeRequest = nil
             player = nil
             playbackState = .failed("Audio playback failed.")
+        }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
+        let id = ObjectIdentifier(utterance)
+        Task { @MainActor [weak self] in
+            guard let self, let current = self.systemUtterance, ObjectIdentifier(current) == id,
+                  case .generating(let target) = self.playbackState else { return }
+            self.playbackState = .playing(target: target)
+            if target == "word" { self.recordPractice() }
+        }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        systemSpeechEnded(ObjectIdentifier(utterance))
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        systemSpeechEnded(ObjectIdentifier(utterance))
+    }
+
+    private nonisolated func systemSpeechEnded(_ id: ObjectIdentifier) {
+        Task { @MainActor [weak self] in
+            guard let self, let current = self.systemUtterance, ObjectIdentifier(current) == id else { return }
+            self.systemUtterance = nil
+            self.playbackState = .idle
         }
     }
 
@@ -599,25 +649,13 @@ final class PronunciationStore: NSObject, ObservableObject, AVAudioPlayerDelegat
     }
 
     private static func resolveModelFolder() -> URL? {
-        let fm = FileManager.default
-        let candidates: [URL?] = [
-            Bundle.main.resourceURL?.appendingPathComponent("British Voices", isDirectory: true),
-            fm.homeDirectoryForCurrentUser.appendingPathComponent(
-                "Desktop/Clear English/.speech-assets/kokoro-multi-lang-v1_0",
-                isDirectory: true
-            )
-        ]
-
-        for candidate in candidates.compactMap({ $0 }) {
-            let modelPath = candidate.appendingPathComponent("model.onnx").path
-            let voicesPath = candidate.appendingPathComponent("voices.bin").path
-            let tokensPath = candidate.appendingPathComponent("tokens.txt").path
-            if fm.fileExists(atPath: modelPath),
-               fm.fileExists(atPath: voicesPath),
-               fm.fileExists(atPath: tokensPath) {
-                return candidate
-            }
+        #if NOTCHDOCK_NEURAL
+        guard let folder = Bundle.main.resourceURL?.appendingPathComponent("British Voices", isDirectory: true) else { return nil }
+        let required = ["model.onnx", "voices.bin", "tokens.txt", "lexicon-gb-en.txt", "espeak-ng-data"]
+        if required.allSatisfy({ FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) }) {
+            return folder
         }
+        #endif
         return nil
     }
 }

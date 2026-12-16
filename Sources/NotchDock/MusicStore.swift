@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Foundation
+import ImageIO
 
 enum MusicSource: String, Equatable, Sendable {
     case youtubeMusic = "ytmusic"
@@ -35,7 +36,7 @@ struct NowPlayingSnapshot: Equatable, Sendable {
     let browserBundleID: String?
 
     func currentElapsed(at now: Date = Date()) -> TimeInterval {
-        guard duration > 0 else { return 0 }
+        guard duration.isFinite, duration > 0, baseElapsedTime.isFinite else { return 0 }
         let raw: TimeInterval
         if isPlaying {
             raw = baseElapsedTime + max(0, now.timeIntervalSince(timestamp))
@@ -60,11 +61,11 @@ private struct YTMusicPayload: Decodable {
     let isPlaying: Bool
     let currentTime: Double
     let duration: Double
-    let source: String?
-    let url: String?
+    let source: String
+    let url: String
 }
 
-private enum ChromeYTMusicBridge {
+enum ChromeYTMusicBridge {
     enum BridgeResult: Sendable {
         case track(NowPlayingSnapshot)
         case noTab
@@ -78,7 +79,9 @@ private enum ChromeYTMusicBridge {
 
         let js = """
         (function(){
-            const isYTM = location.hostname.indexOf("music.youtube.com") !== -1;
+            const isYTM = location.origin === "https://music.youtube.com";
+            if (!isYTM && (!(["https://www.youtube.com", "https://youtube.com", "https://m.youtube.com"].includes(location.origin))
+                || location.pathname !== "/watch")) return "";
             const v = document.querySelector("video.html5-main-video") || document.querySelector("video");
             const ms = navigator.mediaSession && navigator.mediaSession.metadata;
             const titleEl = isYTM
@@ -94,11 +97,13 @@ private enum ChromeYTMusicBridge {
                 if (vid) art = "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg";
             }
             const fallbackTitle = !isYTM ? document.title.replace(/\\s*-\\s*YouTube$/, "").trim() : "";
+            const title = (ms && ms.title) || (titleEl ? titleEl.textContent.trim() : "") || fallbackTitle;
+            if (!title.trim() || location.href.length > 8192) return "";
             return JSON.stringify({
-                title: (ms && ms.title) || (titleEl ? titleEl.textContent.trim() : "") || fallbackTitle,
-                artist: (ms && ms.artist) || (bylineEl ? bylineEl.textContent.trim() : ""),
-                album: (ms && ms.album) || "",
-                artworkURL: art || "",
+                title: title.slice(0, 512),
+                artist: ((ms && ms.artist) || (bylineEl ? bylineEl.textContent.trim() : "")).slice(0, 512),
+                album: ((ms && ms.album) || "").slice(0, 512),
+                artworkURL: art && art.length <= 4096 ? art : "",
                 isPlaying: v ? (!v.paused && !v.ended) : false,
                 currentTime: v && isFinite(v.currentTime) ? v.currentTime : 0,
                 duration: v && isFinite(v.duration) ? v.duration : 0,
@@ -108,21 +113,21 @@ private enum ChromeYTMusicBridge {
         })()
         """
 
-        var output = ""
-        var matchedBundleID: String? = nil
+        var fallback: NowPlayingSnapshot?
         var lastFailure: BridgeResult? = nil
         for bundleID in browsers {
+            guard !Task.isCancelled else { return .noTab }
             let script = """
             tell application id "\(bundleID)"
                 set fallbackOut to ""
                 repeat with w in windows
                     repeat with t in tabs of w
                         set u to URL of t
-                        if u contains "music.youtube.com" or u contains "youtube.com/watch" then
+                        if u starts with "https://music.youtube.com/" or u starts with "https://www.youtube.com/watch?" or u starts with "https://youtube.com/watch?" or u starts with "https://m.youtube.com/watch?" then
                             set r to execute t javascript \(appleScriptStringLiteral(js))
                             if r contains "\\"isPlaying\\":true" then
                                 return r
-                            else if fallbackOut is "" or (u contains "music.youtube.com" and fallbackOut does not contain "\\"source\\":\\"ytmusic\\"") then
+                            else if r is not "" and (fallbackOut is "" or (u starts with "https://music.youtube.com/" and fallbackOut does not contain "\\"source\\":\\"ytmusic\\"")) then
                                 set fallbackOut to r
                             end if
                         end if
@@ -132,93 +137,78 @@ private enum ChromeYTMusicBridge {
                 return "__NO_TAB__"
             end tell
             """
-            let (out, stderr, exitCode) = await runOsaScript(script)
-            if exitCode != 0 {
-                lastFailure = classifyError(stderr)
+            let (text, status) = await runOsaScript(script)
+            guard status == 0 else {
+                let error = classifyError(text)
+                if case .noTab = error { continue }
+                lastFailure = error
                 continue
             }
-            let t = out.trimmingCharacters(in: .whitespacesAndNewlines)
-            if t.isEmpty || t == "__NO_TAB__" { continue }
-            output = t
-            matchedBundleID = bundleID
-            if t.contains("\"isPlaying\":true") { break }
+            guard let snapshot = decode(text, browser: bundleID) else { continue }
+            if snapshot.isPlaying { return .track(snapshot) }
+            if fallback == nil || snapshot.source == .youtubeMusic { fallback = snapshot }
         }
-        if output.isEmpty { return lastFailure ?? .noTab }
+        if let fallback { return .track(fallback) }
+        return lastFailure ?? .noTab
+    }
 
-        let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed != "__NO_TAB__",
-              let data = trimmed.data(using: .utf8),
+    static func source(for url: URL) -> MusicSource? {
+        guard url.scheme == "https", url.user == nil, url.password == nil, url.port == nil,
+              let host = url.host?.lowercased() else { return nil }
+        if host == "music.youtube.com" { return .youtubeMusic }
+        if ["www.youtube.com", "youtube.com", "m.youtube.com"].contains(host),
+           url.path == "/watch" { return .youtube }
+        return nil
+    }
+
+    static func decode(_ text: String, browser: String) -> NowPlayingSnapshot? {
+        guard let data = text.data(using: .utf8),
               let payload = try? JSONDecoder().decode(YTMusicPayload.self, from: data),
-              !payload.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return .noTab
+              let url = URL(string: payload.url), let source = source(for: url),
+              source.rawValue == payload.source, payload.url.utf8.count <= 8192,
+              !payload.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              (0...Double(Int32.max)).contains(payload.duration), payload.currentTime.isFinite else {
+            return nil
         }
-
-        let cleanedArtist = payload.artist
-            .replacingOccurrences(of: " - Topic", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let source = MusicSource(rawValue: payload.source ?? "ytmusic") ?? .youtubeMusic
-
-        let snapshot = NowPlayingSnapshot(
+        return NowPlayingSnapshot(
             title: payload.title.trimmingCharacters(in: .whitespacesAndNewlines),
-            artist: cleanedArtist,
+            artist: payload.artist.replacingOccurrences(of: " - Topic", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines),
             album: payload.album.trimmingCharacters(in: .whitespacesAndNewlines),
-            artworkURL: payload.artworkURL.isEmpty ? nil : payload.artworkURL,
+            artworkURL: MusicArtwork.validURL(payload.artworkURL)?.absoluteString,
             duration: payload.duration,
-            baseElapsedTime: payload.currentTime,
+            baseElapsedTime: min(max(0, payload.currentTime), payload.duration),
             timestamp: Date(),
             isPlaying: payload.isPlaying,
             source: source,
             tabURL: payload.url,
-            browserBundleID: matchedBundleID
+            browserBundleID: browser
         )
-        return .track(snapshot)
     }
 
-    static func runPlayerJS(_ js: String, preferredBundleID: String? = nil, preferredURL: String? = nil) async {
-        var browsers = runningBrowsers()
-        if let preferred = preferredBundleID, let idx = browsers.firstIndex(of: preferred), idx != 0 {
-            browsers.remove(at: idx)
-            browsers.insert(preferred, at: 0)
-        }
-
-        if let preferredURL, !preferredURL.isEmpty {
-            for bundleID in browsers {
-                let script = """
-                tell application id "\(bundleID)"
-                    repeat with w in windows
-                        repeat with t in tabs of w
-                            if URL of t is \(appleScriptStringLiteral(preferredURL)) then
-                                execute t javascript \(appleScriptStringLiteral(js))
-                                return "OK"
-                            end if
-                        end repeat
-                    end repeat
-                    return "__NO_TAB__"
-                end tell
-                """
-                let (out, _, code) = await runOsaScript(script)
-                if code == 0 && out.trimmingCharacters(in: .whitespacesAndNewlines) == "OK" { return }
-            }
-        }
-
-        for bundleID in browsers {
-            let script = """
-            tell application id "\(bundleID)"
-                repeat with w in windows
-                    repeat with t in tabs of w
-                        set u to URL of t
-                        if u contains "music.youtube.com" or u contains "youtube.com/watch" then
-                            execute t javascript \(appleScriptStringLiteral(js))
+    static func runPlayerJS(_ js: String, preferredBundleID: String?, preferredURL: String?) async {
+        // A closed or navigated tab must never redirect controls to a different video.
+        guard let bundleID = preferredBundleID, runningBrowsers().contains(bundleID),
+              let target = preferredURL, let url = URL(string: target), source(for: url) != nil,
+              let encoded = try? JSONEncoder().encode(target) else { return }
+        let expected = String(decoding: encoded, as: UTF8.self)
+        let guarded = "if (location.href === \(expected)) { \(js) }"
+        let script = """
+        tell application id "\(bundleID)"
+            repeat with w in windows
+                repeat with t in tabs of w
+                    considering case
+                        if URL of t is \(appleScriptStringLiteral(target)) then
+                            execute t javascript \(appleScriptStringLiteral(guarded))
                             return "OK"
                         end if
-                    end repeat
+                    end considering
                 end repeat
-                return "__NO_TAB__"
-            end tell
-            """
-            let (out, _, code) = await runOsaScript(script)
-            if code == 0 && out.trimmingCharacters(in: .whitespacesAndNewlines) == "OK" { return }
-        }
+            end repeat
+            return "__NO_TAB__"
+        end tell
+        """
+        _ = await runOsaScript(script)
     }
 
     /// Chromium browsers that support Chrome's AppleScript dictionary (incl. "execute javascript").
@@ -250,31 +240,83 @@ private enum ChromeYTMusicBridge {
         return "\"\(escaped)\""
     }
 
-    private static func runOsaScript(_ source: String) async -> (stdout: String, stderr: String, exitCode: Int32) {
+    private static func runOsaScript(_ source: String) async -> (String, Int32) {
         await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                let proc = Process()
-                proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-                proc.arguments = ["-e", source]
-
-                let outPipe = Pipe()
-                let errPipe = Pipe()
-                proc.standardOutput = outPipe
-                proc.standardError = errPipe
-
-                do {
-                    try proc.run()
-                    proc.waitUntilExit()
-                    let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
-                    let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-                    let outStr = String(data: outData, encoding: .utf8) ?? ""
-                    let errStr = String(data: errData, encoding: .utf8) ?? ""
-                    continuation.resume(returning: (outStr, errStr, proc.terminationStatus))
-                } catch {
-                    continuation.resume(returning: ("", error.localizedDescription, -1))
-                }
+            DispatchQueue.global(qos: .utility).async {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+                process.arguments = ["-e", source]
+                continuation.resume(returning: readOutput(from: process))
             }
         }
+    }
+
+    // Drain the pipe before waiting for exit. A blocked browser or oversized response
+    // must not permanently lock out subsequent player updates.
+    static func readOutput(from process: Process, timeout: TimeInterval = 8) -> (String, Int32) {
+        let pipe = Pipe()
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = pipe
+        process.standardError = pipe
+        do {
+            try process.run()
+            let expiry = DispatchWorkItem {
+                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: expiry)
+            defer { expiry.cancel() }
+            var data = Data()
+            while let chunk = try pipe.fileHandleForReading.read(upToCount: 16_384), !chunk.isEmpty {
+                guard data.count + chunk.count <= 131_072 else {
+                    if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+                    process.waitUntilExit()
+                    return ("Output too large", -1)
+                }
+                data.append(chunk)
+            }
+            process.waitUntilExit()
+            let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            return (text, process.terminationStatus)
+        } catch {
+            if process.isRunning { process.terminate() }
+            return (error.localizedDescription, -1)
+        }
+    }
+}
+
+enum MusicArtwork {
+    static func validURL(_ string: String?) -> URL? {
+        guard let string, let url = URL(string: string), url.scheme == "https",
+              url.user == nil, url.password == nil, url.port == nil, let host = url.host?.lowercased(),
+              ["ytimg.com", "googleusercontent.com", "ggpht.com"].contains(where: {
+                  host == $0 || host.hasSuffix("." + $0)
+              }) else { return nil }
+        return url
+    }
+
+    static func thumbnail(_ url: URL) async throws -> CGImage {
+        let request = URLRequest(url: url, timeoutInterval: 10)
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        let limit = 4 * 1024 * 1024
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              validURL(http.url?.absoluteString) != nil, response.expectedContentLength <= limit,
+              response.mimeType?.hasPrefix("image/") == true else { throw URLError(.badServerResponse) }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < limit else { throw URLError(.dataLengthExceedsMaximum) }
+            data.append(byte)
+        }
+        try Task.checkCancellation()
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: 400,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            throw URLError(.cannotDecodeContentData)
+        }
+        return image
     }
 }
 
@@ -285,61 +327,88 @@ final class MusicStore: ObservableObject {
     @Published private(set) var currentTime: TimeInterval = 0
     @Published private(set) var connectionIssue: MusicConnectionIssue = .none
 
-    private var lastArtworkURL: String?
-    private var tickTimer: Timer?
-    private var refreshCounter: Int = 0
-    private var isFetching: Bool = false
+    private var lastArtworkURL: URL?
+    private var retryArtworkAfter = Date.distantPast
+    private var artworkTask: Task<Void, Never>?
+    private var pollTask: Task<Void, Never>?
+    private var fetchTask: Task<Void, Never>?
+    private var delayedRefresh: Task<Void, Never>?
+    private let automaticRefresh: Bool
+    private let artworkLoader: @Sendable (URL) async throws -> CGImage
 
-    init() {
-        tickTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                if self.drawerVisible, let track = self.nowPlaying {
-                    self.currentTime = track.currentElapsed()
-                }
-                self.refreshCounter += 1
-                if self.refreshCounter >= (self.drawerVisible ? 2 : 15) {
-                    self.refreshCounter = 0
-                    self.refresh()
-                }
-            }
-        }
-        if let tickTimer {
-            RunLoop.main.add(tickTimer, forMode: .common)
-        }
-
-        refresh()
+    init(automaticRefresh: Bool = true,
+         artworkLoader: @escaping @Sendable (URL) async throws -> CGImage = MusicArtwork.thumbnail) {
+        self.automaticRefresh = automaticRefresh
+        self.artworkLoader = artworkLoader
+        updatePolling()
+        if shouldPoll { refresh() }
     }
 
-    var drawerVisible = false
+    deinit {
+        pollTask?.cancel()
+        fetchTask?.cancel()
+        delayedRefresh?.cancel()
+        artworkTask?.cancel()
+    }
 
-    func refresh() {
-        guard !isFetching else { return }
-        isFetching = true
+    var drawerVisible = false {
+        didSet { if drawerVisible != oldValue { updatePolling() } }
+    }
 
-        Task { [weak self] in
-            let result = await ChromeYTMusicBridge.fetchNowPlaying()
-            guard let self else { return }
-            self.isFetching = false
+    private var shouldPoll: Bool {
+        automaticRefresh && (drawerVisible || UserDefaults.standard.bool(forKey: "showMusic"))
+    }
 
-            switch result {
-            case .track(let snapshot):
-                self.connectionIssue = .none
-                self.nowPlaying = snapshot
-                self.currentTime = snapshot.currentElapsed()
-                self.loadArtworkIfNeeded(urlString: snapshot.artworkURL)
-            case .noTab:
-                self.connectionIssue = .none
-                self.nowPlaying = nil
-                self.currentTime = 0
-            case .automationDenied:
-                self.connectionIssue = .automationDenied
-                self.nowPlaying = nil
-            case .jsDisabled:
-                self.connectionIssue = .jsFromAppleEventsDisabled
-                self.nowPlaying = nil
+    private func updatePolling() {
+        pollTask?.cancel()
+        guard shouldPoll else {
+            fetchTask?.cancel()
+            fetchTask = nil
+            delayedRefresh?.cancel()
+            return
+        }
+        pollTask = Task { [weak self] in
+            var step = 0
+            while let visible = self?.drawerVisible, !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(visible ? 1 : 15)) } catch { return }
+                guard let self, self.shouldPoll else { return }
+                if visible, let track = self.nowPlaying, track.isPlaying {
+                    self.currentTime = track.currentElapsed()
+                }
+                step += 1
+                if !visible || step.isMultiple(of: 2) { self.refresh() }
             }
         }
+    }
+
+    func refresh() {
+        guard fetchTask == nil else { return }
+        fetchTask = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            let result = await ChromeYTMusicBridge.fetchNowPlaying()
+            guard !Task.isCancelled, let self else { return }
+            self.fetchTask = nil
+            self.apply(result)
+        }
+    }
+
+    func apply(_ result: ChromeYTMusicBridge.BridgeResult) {
+        let issue: MusicConnectionIssue
+        switch result {
+        case .track(let snapshot):
+            if connectionIssue != .none { connectionIssue = .none }
+            nowPlaying = snapshot
+            currentTime = snapshot.currentElapsed()
+            loadArtworkIfNeeded(urlString: snapshot.artworkURL)
+            return
+        case .noTab: issue = .none
+        case .automationDenied: issue = .automationDenied
+        case .jsDisabled: issue = .jsFromAppleEventsDisabled
+        }
+        if issue != connectionIssue { connectionIssue = issue }
+        if nowPlaying != nil { nowPlaying = nil }
+        if currentTime != 0 { currentTime = 0 }
+        loadArtworkIfNeeded(urlString: nil)
     }
 
     func togglePlayPause() {
@@ -382,8 +451,7 @@ final class MusicStore: ObservableObject {
             const btn = document.querySelector("ytmusic-player-bar .previous-button, .ytp-prev-button");
             if (btn && btn.getAttribute("aria-disabled") !== "true") { btn.click(); return; }
             const v = document.querySelector("video.html5-main-video") || document.querySelector("video");
-            if (v && v.currentTime > 3) { v.currentTime = 0; return; }
-            history.back();
+            if (v) v.currentTime = 0;
         })()
         """
         Task {
@@ -393,7 +461,7 @@ final class MusicStore: ObservableObject {
     }
 
     func seek(to seconds: TimeInterval) {
-        guard let track = nowPlaying, track.duration > 0 else { return }
+        guard seconds.isFinite, let track = nowPlaying, track.duration.isFinite, track.duration > 0 else { return }
         let clamped = min(max(0, seconds), track.duration)
         let targetBundle = track.browserBundleID
         let targetURL = track.tabURL
@@ -411,7 +479,7 @@ final class MusicStore: ObservableObject {
     }
 
     func openCurrentSource() {
-        if let urlStr = nowPlaying?.tabURL, let url = URL(string: urlStr) {
+        if let urlStr = nowPlaying?.tabURL, let url = URL(string: urlStr), ChromeYTMusicBridge.source(for: url) != nil {
             NSWorkspace.shared.open(url)
             return
         }
@@ -431,35 +499,36 @@ final class MusicStore: ObservableObject {
     }
 
     private func loadArtworkIfNeeded(urlString: String?) {
-        guard let urlString, !urlString.isEmpty else {
-            lastArtworkURL = nil
-            artworkImage = nil
-            return
+        let url = MusicArtwork.validURL(urlString)
+        if url != lastArtworkURL {
+            artworkTask?.cancel()
+            artworkTask = nil
+            lastArtworkURL = url
+            if artworkImage != nil { artworkImage = nil }
+            retryArtworkAfter = .distantPast
         }
-        guard urlString != lastArtworkURL else { return }
-        lastArtworkURL = urlString
-
-        guard let url = URL(string: urlString) else { return }
-        Task { [weak self] in
-            do {
-                let (data, _) = try await URLSession.shared.data(from: url)
-                let image = NSImage(data: data)
-                await MainActor.run {
-                    guard let self, self.lastArtworkURL == urlString else { return }
-                    self.artworkImage = image
-                }
-            } catch {
-                // Keep fallback artwork on download failure
+        guard let url, artworkImage == nil, artworkTask == nil, Date() >= retryArtworkAfter else { return }
+        artworkTask = Task { [weak self, artworkLoader] in
+            let image = try? await artworkLoader(url)
+            guard !Task.isCancelled, let self, self.lastArtworkURL == url else { return }
+            self.artworkTask = nil
+            if let image {
+                self.artworkImage = NSImage(cgImage: image, size: .zero)
+            } else {
+                self.retryArtworkAfter = Date().addingTimeInterval(15)
             }
         }
     }
 
     private func scheduleDelayedRefresh() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-            self?.refresh()
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
-            self?.refresh()
+        guard shouldPoll else { return }
+        delayedRefresh?.cancel()
+        delayedRefresh = Task { [weak self] in
+            for wait in [250, 650] {
+                do { try await Task.sleep(for: .milliseconds(wait)) } catch { return }
+                guard self?.shouldPoll == true else { return }
+                self?.refresh()
+            }
         }
     }
 }

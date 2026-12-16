@@ -4,6 +4,8 @@ import SwiftUI
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let captureKey = CaptureKey()
+    private var dayObserver: NSObjectProtocol?
     private var panel: NotchPanel?
     private var statusItem: NSStatusItem?
     private let hoverController = HoverController()
@@ -11,12 +13,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let calendarStore: CalendarStore
     private let remindersStore: RemindersStore
     private let notesStore = NotesStore()
+    private let memory = MemoryStore()
     private let shelfStore = ShelfStore()
     private let timerStore = TimerStore()
     private let musicStore = MusicStore()
     private let pronunciationStore = PronunciationStore()
     private let launchAtLogin = LaunchAtLoginManager()
-    private var launchAtLoginMenuItem: NSMenuItem?
 
     override init() {
         let store = EKEventStore()
@@ -35,8 +37,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupHoverCallbacks()
 
         hoverController.start()
-        NotificationCenter.default.addObserver(self, selector: #selector(dayChanged),
-                                               name: .NSCalendarDayChanged, object: nil)
+        captureKey.action = { [weak self] in self?.captureSelection() }
+        hoverController.onCapture = captureKey.action
+        if !captureKey.register() {
+            statusItem?.menu?.item(at: 1)?.title = "Capture (shortcut unavailable)"
+        }
+        dayObserver = NotificationCenter.default.observeDayChange { [weak self] in
+            self?.dayChanged()
+        }
         if CommandLine.arguments.contains("--pin-drawer") {
             hoverController.isPinned = true
             hoverController.toggleManual()
@@ -51,7 +59,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let notesSaved = notesStore.flushPendingSave()
+        let cardsSaved = memory.flushText()
+        guard !notesSaved || !cardsSaved || shelfStore.importing || memory.exporting || memory.draft != nil
+        else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "Some changes have not been saved"
+        alert.informativeText = [
+            notesSaved ? nil : notesStore.problem,
+            cardsSaved ? nil : memory.problem,
+            shelfStore.importing ? "The shelf is still copying files." : nil,
+            memory.exporting ? "Your Markdown export is still running." : nil,
+            memory.draft != nil ? "Your open capture will be lost." : nil
+        ].compactMap { $0 }.joined(separator: "\n")
+        alert.addButton(withTitle: "Keep Open")
+        alert.addButton(withTitle: "Quit Anyway")
+        return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        if let dayObserver { NotificationCenter.default.removeObserver(dayObserver) }
+        captureKey.unregister()
         pronunciationStore.stop()
         notesStore.flushPendingSave()
         hoverController.stop()
@@ -65,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",").target = self
         appMenu.addItem(withTitle: "Quit NotchDock", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         mainMenu.addItem(appItem)
@@ -108,6 +138,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             musicStore: musicStore,
             pronunciationStore: pronunciationStore,
             launchAtLogin: launchAtLogin,
+            memory: memory,
+            tabs: DrawerTabs(),
             onQuit: { NSApp.terminate(nil) }
         )
 
@@ -139,8 +171,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 panel.setFrame(self.hoverController.metrics.windowFrame, display: false)
                 panel.orderFrontRegardless()
                 self.timerStore.refreshDay()
-                self.calendarStore.refreshAuthorizationStatus()
-                self.remindersStore.refreshAuthorizationStatus()
+                self.calendarStore.refreshAuthorizationStatus(force: false)
+                self.remindersStore.refreshAuthorizationStatus(force: false)
                 self.shelfStore.pruneMissingFiles()
                 self.musicStore.refresh()
             } else {
@@ -162,16 +194,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let menu = NSMenu()
         menu.addItem(withTitle: "Toggle Notch Drawer", action: #selector(toggleDrawer), keyEquivalent: "")
+        menu.addItem(withTitle: "Capture…  ⌥⌘K", action: #selector(captureSelection), keyEquivalent: "")
+        menu.addItem(withTitle: "Saved Cards", action: #selector(showCards), keyEquivalent: "")
         menu.addItem(withTitle: "Search NotchDock…", action: #selector(showSearch), keyEquivalent: "")
         menu.addItem(withTitle: "Refresh Calendars", action: #selector(refreshCalendars), keyEquivalent: "r")
         menu.addItem(withTitle: "Open Apple Calendar", action: #selector(openCalendarApp), keyEquivalent: "")
         menu.addItem(withTitle: "Open Apple Reminders", action: #selector(openRemindersApp), keyEquivalent: "")
         menu.addItem(withTitle: "Open YouTube Music", action: #selector(openYouTubeMusic), keyEquivalent: "")
         menu.addItem(.separator())
-        let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
-        loginItem.state = launchAtLogin.isEnabled ? .on : .off
-        menu.addItem(loginItem)
-        self.launchAtLoginMenuItem = loginItem
+        menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit NotchDock", action: #selector(quitApp), keyEquivalent: "q")
 
@@ -183,10 +214,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.statusItem = item
     }
 
-    @objc private func dayChanged() {
+    @objc private func captureSelection() {
+        let card = CaptureKey.selection()
+        if !hoverController.isExpanded { hoverController.toggleManual() }
+        hoverController.searching = false
+        hoverController.incoming = card
+        panel?.makeKey()
+    }
+
+    @objc private func showCards() {
+        if !hoverController.isExpanded { hoverController.toggleManual() }
+        hoverController.overlay = .cards
+        panel?.makeKey()
+    }
+
+    private func dayChanged() {
         timerStore.refreshDay()
-        calendarStore.reloadEvents()
-        remindersStore.reloadReminders()
+        pronunciationStore.refreshDayRollover()
+        calendarStore.refreshAuthorizationStatus()
+        remindersStore.refreshAuthorizationStatus()
     }
 
     @objc private func toggleDrawer() {
@@ -216,9 +262,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         musicStore.openYouTubeMusic()
     }
 
-    @objc private func toggleLaunchAtLogin() {
-        launchAtLogin.toggle()
-        launchAtLoginMenuItem?.state = launchAtLogin.isEnabled ? .on : .off
+    @objc private func showSettings() {
+        hoverController.showSettings()
     }
 
     @objc private func quitApp() {

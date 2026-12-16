@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct DockSearch: View {
+    @ObservedObject var tabs: DrawerTabs
+    let openTab: (DrawerTab) -> Void
     @ObservedObject var calendar: CalendarStore
     @ObservedObject var reminders: RemindersStore
     @ObservedObject var notes: NotesStore
@@ -31,6 +33,13 @@ struct DockSearch: View {
                 rows.append(Match(module: module, title: title, detail: "Action", run: perform))
             }
         }
+        if words.count == 2, words[0].lowercased() == "focus", let minutes = Int(words[1]), (1...180).contains(minutes) {
+            let busy = timer.isRunning || timer.isPaused
+            rows.append(Match(module: .timer, title: busy ? "Open current timer" : "Focus for \(minutes) minutes", detail: "Timer") {
+                if !timer.isRunning && !timer.isPaused { timer.beginFocus(minutes) }
+                open(.timer)
+            })
+        }
         action(.notes, "New note") { notes.createNote(); open(.notes) }
         if calendar.authState == .authorized {
             action(.calendar, calendar.draft == nil ? "New event today" : "Resume event draft") {
@@ -48,11 +57,24 @@ struct DockSearch: View {
             timer.toggleStartPause()
             open(.timer)
         }
-        for (offset, module) in NotchModule.allCases.enumerated() where matchesText(module.title) {
-            rows.append(Match(module: module, title: module.title, detail: "⌘\(offset + 1)") { open(module) })
+        for module in NotchModule.allCases where matchesText(module.title) {
+            rows.append(Match(module: module, title: module.title, detail: "⌘\(module.shortcut)") { open(module) })
+        }
+        let ordered = tabs.pinned.compactMap { tab -> UUID? in
+            if case .scratchpad(let id) = tab { return id }
+            return nil
+        }
+        let pinned = Set(ordered)
+        if !pinned.isEmpty {
+            var scratchpads = [UUID: QuickNote]()
+            for note in notes.notes where pinned.contains(note.id) { scratchpads[note.id] = note }
+            for id in ordered {
+                guard let note = scratchpads[id], words.isEmpty || matchesText(note.title + " " + note.body) else { continue }
+                rows.append(Match(module: .notes, title: note.displayTitle, detail: "Scratchpad") { openTab(.scratchpad(id)) })
+            }
         }
         guard !words.isEmpty else { return rows }
-        for note in notes.sortedNotes where matchesText(note.title + " " + note.body) {
+        for note in notes.sortedNotes where !pinned.contains(note.id) && matchesText(note.title + " " + note.body) {
             rows.append(Match(module: .notes, title: note.displayTitle, detail: "Note") {
                 notes.searchText = ""
                 notes.selectedNoteID = note.id
@@ -88,10 +110,11 @@ struct DockSearch: View {
         VStack(spacing: 8) {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").foregroundStyle(NotchModule.today.tint)
-                TextField("Search", text: $query, prompt: Text("Find actions, notes, reminders, files or events in the displayed month…").foregroundStyle(.white.opacity(0.6)))
+                TextField("Search", text: $query, prompt: Text("Search tabs, notes, reminders, events and files…").foregroundStyle(.white.opacity(0.6)))
                     .font(.drawerHeading).textFieldStyle(.plain).focused($focused)
                     .onSubmit { if results.indices.contains(index) { results[index].run() } }
                     .onChange(of: query) { index = 0 }
+                    .onChange(of: results.count) { index = min(index, max(0, results.count - 1)) }
                     .onKeyPress(.downArrow) { index = min(index + 1, max(0, results.count-1)); return .handled }
                     .onKeyPress(.upArrow) { index = max(0, index-1); return .handled }
                 Button(action: close) {

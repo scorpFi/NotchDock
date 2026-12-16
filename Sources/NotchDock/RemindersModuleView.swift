@@ -157,13 +157,14 @@ struct RemindersModuleView: View {
     // MARK: - Reminders List
 
     private var remindersListSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let visible = store.filteredReminders
+        return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(store.selectedFilterTitle)
                         .font(.drawerHeading)
                         .foregroundStyle(.white)
-                    Text("\(store.filteredReminders.count) remaining")
+                    Text("\(visible.count) remaining")
                         .font(.drawerCaption)
                         .foregroundStyle(.white.opacity(0.62))
                 }
@@ -220,13 +221,15 @@ struct RemindersModuleView: View {
                 quickAddBar
                     .environment(\.colorScheme, .dark)
 
-                if store.filteredReminders.isEmpty {
+                if store.isLoading && visible.isEmpty {
+                    ProgressView().controlSize(.small)
+                } else if visible.isEmpty {
                     DrawerEmptyState(
                         symbol: "checkmark.circle", tint: NotchModule.reminders.tint,
                         title: "All caught up", detail: "Type above to add a reminder."
                     )
                 } else {
-                    ScheduleList(items: store.filteredReminders, canEdit: { $0.editable },
+                    ScheduleList(items: visible, canEdit: { $0.editable && !completingIDs.contains($0.id) },
                                  edit: { store.editReminder($0.id) }, row: reminderRow)
                 }
             }
@@ -283,9 +286,9 @@ struct RemindersModuleView: View {
         let isCompleting = completingIDs.contains(item.id)
         return HStack(spacing: 6) {
             Button {
-                completingIDs.insert(item.id)
+                guard completingIDs.insert(item.id).inserted else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
-                    store.completeReminder(id: item.id)
+                    store.completeReminder(item)
                     completingIDs.remove(item.id)
                 }
             } label: {
@@ -302,6 +305,8 @@ struct RemindersModuleView: View {
                 .drawerIcon(.compact)
             }
             .buttonStyle(.plain)
+            .disabled(!item.editable || isCompleting)
+            .help(item.editable ? "Complete " + item.title : "Read-only reminder")
 
             Button { store.editReminder(item.id) } label: {
                 VStack(alignment: .leading, spacing: 2) {
@@ -317,12 +322,11 @@ struct RemindersModuleView: View {
                                 .help("Repeating reminder")
                         }
                         if let dueLabel = item.dueLabel {
-                            Text(dueLabel)
-                                .font(.drawerCaption)
-                                .foregroundStyle(item.isOverdue ? Color.red : Color.white.opacity(0.6))
-                        }
-
-                        if item.dueLabel != nil {
+                            TimelineView(.everyMinute) { context in
+                                Text(dueLabel)
+                                    .font(.drawerCaption)
+                                    .foregroundStyle(item.isOverdue(at: context.date) ? Color.red : Color.white.opacity(0.6))
+                            }
                             Text("•")
                                 .font(.system(size: 9))
                                 .foregroundStyle(.white.opacity(0.62))
@@ -349,7 +353,7 @@ struct RemindersModuleView: View {
                 Button { store.editReminder(item.id) } label: {
                     Image(systemName: "pencil").drawerIcon(.compact)
                 }
-                .buttonStyle(.plain).help("Edit reminder")
+                .buttonStyle(.plain).disabled(isCompleting).help("Edit reminder")
             }
         }
         .padding(.horizontal, 10)

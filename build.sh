@@ -1,76 +1,98 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
-APP_NAME="NotchDock"
-SCRATCH_DIR="/tmp/NotchDock-build"
-BUILD_DIR="$SCRATCH_DIR/release"
-APP_BUNDLE="$PROJECT_DIR/build/${APP_NAME}.app"
+cd "$(dirname "$0")"
+output="${NOTCHDOCK_OUTPUT_DIR:-$PWD/build}"
+mkdir -p "$output"
+output="$(cd "$output" && pwd)"
+app="$output/NotchDock.app"
+assets="${CLEAR_ENGLISH_ASSETS:-$PWD/../Clear English/.speech-assets}"
+libs="$assets/sherpa-onnx-v1.13.3-osx-arm64-shared-lib/lib"
+model="$assets/kokoro-multi-lang-v1_0"
+voice="${NOTCHDOCK_VOICE:-auto}"
+case "$voice" in
+    auto|system|neural) ;;
+    *) echo "NOTCHDOCK_VOICE must be auto, system or neural" >&2; exit 2 ;;
+esac
 
-SPEECH_ASSETS="${CLEAR_ENGLISH_ASSETS:-$PROJECT_DIR/../Clear English/.speech-assets}"
-SPEECH_LIBS="$SPEECH_ASSETS/sherpa-onnx-v1.13.3-osx-arm64-shared-lib/lib"
-SPEECH_MODEL="$SPEECH_ASSETS/kokoro-multi-lang-v1_0"
-
-# Reuse the installed voice pack when the sibling project has moved.
-if [ -z "${CLEAR_ENGLISH_ASSETS:-}" ] && [ ! -d "$SPEECH_ASSETS" ] && [ -d "/Applications/NotchDock.app" ]; then
-    SPEECH_LIBS="/Applications/NotchDock.app/Contents/Frameworks"
-    SPEECH_MODEL="/Applications/NotchDock.app/Contents/Resources/British Voices"
+if [[ -z "${CLEAR_ENGLISH_ASSETS:-}" && ! -d "$assets" ]]; then
+    libs="/Applications/NotchDock.app/Contents/Frameworks"
+    model="/Applications/NotchDock.app/Contents/Resources/British Voices"
 fi
-export NOTCHDOCK_SPEECH_LIBS="$SPEECH_LIBS"
-
-if [ ! -f "$SPEECH_LIBS/libsherpa-onnx-c-api.dylib" ] || [ ! -f "$SPEECH_LIBS/libonnxruntime.1.24.4.dylib" ] || [ ! -f "$SPEECH_MODEL/model.onnx" ]; then
-    echo "Error: Clear English speech assets not found at: $SPEECH_ASSETS" >&2
-    exit 1
+libraries=(libsherpa-onnx-c-api.dylib libonnxruntime.1.24.4.dylib)
+files=(model.onnx voices.bin tokens.txt lexicon-gb-en.txt LICENSE)
+pack_available() {
+    [[ "$(uname -m)" == arm64 ]] || return 1
+    local file
+    for file in "${libraries[@]}"; do [[ -s "$libs/$file" ]] || return 1; done
+    for file in "${files[@]}"; do [[ -s "$model/$file" ]] || return 1; done
+    [[ -d "$model/espeak-ng-data" ]]
+}
+if [[ "$voice" == auto ]]; then
+    if pack_available && sw_vers -productVersion | awk -F. '{exit !($1>15 || ($1==15 && $2>=5))}'; then
+        voice=neural
+    elif [[ -n "${CLEAR_ENGLISH_ASSETS:-}" ]]; then
+        echo "The requested voice pack requires complete assets and Apple silicon running macOS 15.5 or later." >&2
+        exit 1
+    else
+        voice=system
+    fi
 fi
 
-echo "Building ${APP_NAME} (release)..."
-cd "$PROJECT_DIR"
-swift build -c release --scratch-path "$SCRATCH_DIR"
+unset NOTCHDOCK_SPEECH_LIBS
+if [[ "$voice" == neural ]]; then
+    pack_available || { echo "Incomplete British voice pack or unsupported architecture. Check CLEAR_ENGLISH_ASSETS." >&2; exit 1; }
+    export NOTCHDOCK_SPEECH_LIBS="$libs"
+fi
 
-echo "Assembling ${APP_BUNDLE}..."
-if [ -e "$APP_BUNDLE" ]; then
-    backup="$(mktemp -d "$PROJECT_DIR/build/previous.XXXXXX")"
-    mv "$APP_BUNDLE" "$backup/$APP_NAME.app"
+identity="${NOTCHDOCK_SIGN_IDENTITY:--}"
+sign=(--force --sign "$identity")
+if [[ "$identity" != "-" ]]; then
+    [[ "$identity" == "Developer ID Application: "* ]] || { echo "Expected a Developer ID Application identity" >&2; exit 1; }
+    sign+=(--timestamp --options runtime)
+    plutil -lint Resources/NotchDock.entitlements
+fi
+
+echo "Building NotchDock with $voice speech..."
+scratch="${TMPDIR:-$PWD/.build}/NotchDock-release-$voice"
+swift build -c release --product NotchDock --scratch-path "$scratch"
+# Sign outside synced folders. Finder metadata can invalidate strict signatures.
+stage="$(mktemp -d "${TMPDIR:-$PWD/.build}/NotchDock-stage.XXXXXX")"
+bundle="$stage/NotchDock.app"
+contents="$bundle/Contents"
+mkdir -p "$contents/MacOS" "$contents/Resources"
+cp "$scratch/release/NotchDock" "$contents/MacOS/"
+cp Info.plist "$contents/"
+if [[ -f Resources/AppIcon.icns ]]; then cp Resources/AppIcon.icns "$contents/Resources/"; fi
+
+if [[ "$voice" == neural ]]; then
+    plutil -replace LSMinimumSystemVersion -string 15.5 "$contents/Info.plist"
+    mkdir -p "$contents/Frameworks" "$contents/Resources/British Voices"
+    for file in "${libraries[@]}"; do
+        cp "$libs/$file" "$contents/Frameworks/"
+        codesign "${sign[@]}" "$contents/Frameworks/$file"
+    done
+    for file in "${files[@]}" espeak-ng-data; do cp -R "$model/$file" "$contents/Resources/British Voices/"; done
+fi
+
+plutil -lint "$contents/Info.plist"
+xattr -cr "$bundle"
+if [[ "$identity" != "-" ]]; then sign+=(--entitlements Resources/NotchDock.entitlements); fi
+codesign "${sign[@]}" "$bundle"
+codesign --verify --deep --strict "$bundle"
+
+# Only replace the previous build once its successor is complete and verified.
+if [[ -e "$app" ]]; then
+    backup="$(mktemp -d "$output/previous.XXXXXX")"
+    mv "$app" "$backup/"
     echo "Previous build preserved in $backup"
 fi
-mkdir -p "$APP_BUNDLE/Contents/MacOS"
-mkdir -p "$APP_BUNDLE/Contents/Resources/British Voices"
-mkdir -p "$APP_BUNDLE/Contents/Frameworks"
-
-cp "$BUILD_DIR/$APP_NAME" "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
-cp "$PROJECT_DIR/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
-if [ -f "$PROJECT_DIR/Resources/AppIcon.icns" ]; then
-    cp "$PROJECT_DIR/Resources/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+mv "$bundle" "$app"
+# A File Provider can attach FinderInfo as the bundle arrives on the Desktop.
+xattr -d com.apple.FinderInfo "$app" 2>/dev/null || true
+codesign --verify --deep --strict "$app"
+if [[ "$identity" == "-" ]]; then
+    echo "Local ad-hoc build ready at $app"
+else
+    echo "Signed build ready for notarization at $app"
 fi
-
-echo "Bundling speech runtime and British voice assets..."
-cp "$SPEECH_LIBS/libsherpa-onnx-c-api.dylib" "$SPEECH_LIBS/libonnxruntime.1.24.4.dylib" "$APP_BUNDLE/Contents/Frameworks/"
-cp "$SPEECH_MODEL/model.onnx" \
-   "$SPEECH_MODEL/voices.bin" \
-   "$SPEECH_MODEL/tokens.txt" \
-   "$SPEECH_MODEL/lexicon-gb-en.txt" \
-   "$SPEECH_MODEL/LICENSE" \
-   "$APP_BUNDLE/Contents/Resources/British Voices/"
-cp -R "$SPEECH_MODEL/espeak-ng-data" "$APP_BUNDLE/Contents/Resources/British Voices/"
-
-echo "Code signing ${APP_BUNDLE} (ad-hoc)..."
-for lib in "$APP_BUNDLE/Contents/Frameworks/libsherpa-onnx-c-api.dylib" \
-           "$APP_BUNDLE/Contents/Frameworks/libonnxruntime.1.24.4.dylib"; do
-    codesign --force --sign - "$lib"
-done
-
-signed=false
-for attempt in 1 2 3 4 5; do
-    xattr -cr "$APP_BUNDLE"
-    if codesign --force --deep --sign - "$APP_BUNDLE" 2>/dev/null; then
-        signed=true
-        break
-    fi
-    sleep 0.5
-done
-if [ "$signed" != true ]; then
-    xattr -cr "$APP_BUNDLE"
-    codesign --force --deep --sign - "$APP_BUNDLE"
-fi
-
-echo "Done! App bundle ready at: $APP_BUNDLE"

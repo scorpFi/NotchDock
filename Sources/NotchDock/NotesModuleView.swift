@@ -2,6 +2,12 @@ import SwiftUI
 
 struct NotesModuleView: View {
     @ObservedObject var store: NotesStore
+    var scratchpadID: UUID?
+
+    private var displayedNote: QuickNote? {
+        guard let scratchpadID else { return store.selectedNote }
+        return store.notes.first { $0.id == scratchpadID }
+    }
 
     @State private var copiedNoteID: UUID?
     @State private var linkURLText = ""
@@ -12,12 +18,12 @@ struct NotesModuleView: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             HStack(spacing: 16) {
-                sidebarSection
-                    .frame(width: 186)
-
-                Divider()
-                    .background(Color.white.opacity(0.12))
-                    .padding(.vertical, 4)
+                if scratchpadID == nil {
+                    sidebarSection.frame(width: 186)
+                    Divider()
+                        .background(Color.white.opacity(0.12))
+                        .padding(.vertical, 4)
+                }
 
                 editorSection
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -25,8 +31,18 @@ struct NotesModuleView: View {
             .padding(.horizontal, 18)
             .padding(.bottom, 16)
             .padding(.top, 6)
+            .disabled(store.loadFailed)
 
-            if store.recentlyDeleted != nil {
+            if let problem = store.problem {
+                HStack {
+                    Text(problem).font(.drawerCaption)
+                    if !store.loadFailed {
+                        Button("Retry") { store.flushPendingSave() }
+                    }
+                }
+                .padding(10).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                .padding(.bottom, 10)
+            } else if scratchpadID == nil && store.recentlyDeleted != nil {
                 undoBanner
                     .padding(.bottom, 14)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -71,7 +87,8 @@ struct NotesModuleView: View {
                 searchBar
             }
 
-            if store.filteredNotes.isEmpty {
+            let filtered = store.filteredNotes
+            if filtered.isEmpty {
                 VStack(spacing: 6) {
                     Spacer()
                     Text(store.searchText.isEmpty ? "No notes yet" : "No matches")
@@ -82,8 +99,8 @@ struct NotesModuleView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(spacing: 4) {
-                        ForEach(store.filteredNotes) { note in
+                    LazyVStack(spacing: 4) {
+                        ForEach(filtered) { note in
                             noteRow(note)
                         }
                     }
@@ -169,17 +186,17 @@ struct NotesModuleView: View {
 
     private var editorSection: some View {
         Group {
-            if let note = store.selectedNote {
+            if let note = displayedNote {
                 VStack(alignment: .leading, spacing: 8) {
                     editorToolbar(for: note)
 
                     TextField(
                         "",
                         text: titleBinding(for: note),
-                        prompt: Text("Title (optional)").foregroundStyle(.white.opacity(0.62))
+                        prompt: Text(scratchpadID == nil ? "Title (optional)" : "Scratchpad").foregroundStyle(.white.opacity(0.62))
                     )
                     .textFieldStyle(.plain)
-                    .font(.drawerHeading)
+                    .font(.drawerTitle)
                     .foregroundStyle(.white)
                     .focused($titleFocused)
                     .onSubmit {
@@ -230,7 +247,12 @@ struct NotesModuleView: View {
                 emptyEditorView
             }
         }
-        .onChange(of: store.selectedNoteID) { _, _ in
+        .onAppear {
+            if scratchpadID != nil, displayedNote?.body.isEmpty == true, NSApp.keyWindow is NotchPanel {
+                editor.focus()
+            }
+        }
+        .onChange(of: displayedNote?.id) { _, _ in
             editor.linkRequest = nil
         }
     }
@@ -332,16 +354,18 @@ struct NotesModuleView: View {
             .buttonStyle(.plain)
             .help("Copy Note")
 
-            Button {
-                store.deleteNote(id: note.id)
-            } label: {
-                Image(systemName: "trash")
-                    .foregroundStyle(.white.opacity(0.72))
-                    .drawerIcon()
-                    .background(Color.white.opacity(0.08), in: Circle())
+            if scratchpadID == nil {
+                Button {
+                    store.deleteNote(id: note.id)
+                } label: {
+                    Image(systemName: "trash")
+                        .foregroundStyle(.white.opacity(0.72))
+                        .drawerIcon()
+                        .background(Color.white.opacity(0.08), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .help("Delete Note")
             }
-            .buttonStyle(.plain)
-            .help("Delete Note")
         }
     }
 
@@ -424,8 +448,6 @@ struct NotesModuleView: View {
         if elapsed < 86400 {
             return "\(Int(elapsed / 3600))h"
         }
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MMM d"
-        return formatter.string(from: date)
+        return date.formatted(.dateTime.month(.abbreviated).day())
     }
 }

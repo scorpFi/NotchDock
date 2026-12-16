@@ -1,18 +1,24 @@
 import SwiftUI
 
-// Shared by the drawer tabs. Large content such as the clock and featured word
-// keeps its own typeface and size.
+// Keep the AppKit note editor and SwiftUI text on the same type scale.
 enum DrawerType {
-    static let bodySize: CGFloat = 12
+    static var body: NSFont { NSFont(name: "AvenirNext-Regular", size: 13) ?? .systemFont(ofSize: 13) }
+
+    static func serif(_ size: CGFloat) -> Font {
+        if let face = NSFont(name: "Baskerville", size: size) { return Font(face) }
+        return .system(size: size, design: .serif)
+    }
 }
 
 extension Font {
-    static let drawerHeading = Font.system(size: 14, weight: .semibold)
-    static let drawerLabel = Font.system(size: DrawerType.bodySize, weight: .semibold)
-    static let drawerBody = Font.system(size: DrawerType.bodySize)
-    static let drawerCaption = Font.system(size: 11)
-    static let drawerSmallLabel = Font.system(size: 11, weight: .semibold)
-    static let drawerEyebrow = Font.system(size: 10, weight: .bold)
+    static let drawerTab = DrawerType.serif(15.5)
+    static let drawerHeading = DrawerType.serif(17)
+    static let drawerTitle = DrawerType.serif(20)
+    static let drawerLabel = Font.custom("AvenirNext-Medium", fixedSize: 12.5)
+    static let drawerBody = Font(DrawerType.body)
+    static let drawerCaption = Font.custom("AvenirNext-Regular", fixedSize: 11.5)
+    static let drawerSmallLabel = Font.custom("AvenirNext-Medium", fixedSize: 11.5)
+    static let drawerEyebrow = Font.custom("AvenirNext-DemiBold", fixedSize: 10)
 }
 
 enum DrawerControl {
@@ -30,7 +36,7 @@ enum DrawerControl {
         switch self {
         case .standard: .drawerLabel
         case .compact: .drawerSmallLabel
-        case .transport: .drawerHeading
+        case .transport: .custom("AvenirNext-DemiBold", fixedSize: 14)
         }
     }
 }
@@ -45,7 +51,7 @@ extension View {
     }
 
     func drawerIcon(_ size: DrawerControl = .standard) -> some View {
-        font(size.font)
+        font(.system(size: size == .transport ? 14 : 12, weight: .medium))
             .frame(width: size.height, height: size.height)
             .contentShape(Rectangle())
     }
@@ -61,6 +67,8 @@ extension NotchModule {
         case .shelf: Color(red: 0.64, green: 0.57, blue: 1)
         case .timer: Color(red: 1, green: 0.65, blue: 0.26)
         case .music: Color(red: 1, green: 0.37, blue: 0.54)
+        case .coding: Color(red: 0.52, green: 0.91, blue: 0.64)
+        case .maths: Color(red: 0.68, green: 0.83, blue: 1)
         case .pronunciation: Color(red: 0.31, green: 0.86, blue: 0.8)
         }
     }

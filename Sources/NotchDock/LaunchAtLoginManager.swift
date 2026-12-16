@@ -13,10 +13,6 @@ final class LaunchAtLoginManager: ObservableObject {
         isEnabled = SMAppService.mainApp.status == .enabled
     }
 
-    func toggle() {
-        setEnabled(!isEnabled)
-    }
-
     func setEnabled(_ enable: Bool) {
         do {
             if enable {

@@ -27,6 +27,7 @@ struct MusicModuleView: View {
                 emptyStateView
             }
         }
+        .onChange(of: store.nowPlaying?.tabURL) { isDraggingScrubber = false }
         .padding(.horizontal, 22)
         .padding(.bottom, 18)
         .padding(.top, 8)
@@ -73,7 +74,7 @@ struct MusicModuleView: View {
                 // Track metadata
                 VStack(alignment: .leading, spacing: 3) {
                     Text(track.title)
-                        .font(.system(size: 17, weight: .bold))
+                        .font(.drawerTitle)
                         .foregroundStyle(.white)
                         .lineLimit(2)
 
@@ -306,7 +307,7 @@ struct MusicModuleView: View {
     }
 
     private func formatTime(_ seconds: TimeInterval) -> String {
-        guard seconds.isFinite && seconds >= 0 else { return "0:00" }
+        guard (0...Double(Int32.max)).contains(seconds) else { return "0:00" }
         let total = Int(seconds)
         let mins = total / 60
         let secs = total % 60

@@ -19,15 +19,17 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
+    <string>2.0.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Record your pronunciation for local playback when you choose Record.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>NotchDock lets you view, create and edit calendar events in the notch drawer.</string>
     <key>NSCalendarsUsageDescription</key>

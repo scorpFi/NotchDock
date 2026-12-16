@@ -3,6 +3,15 @@ import Combine
 import Foundation
 import SwiftUI
 
+extension NotificationCenter {
+    // Foundation can post the midnight notification from a worker thread.
+    func observeDayChange(_ action: @escaping @MainActor @Sendable () -> Void) -> NSObjectProtocol {
+        addObserver(forName: .NSCalendarDayChanged, object: nil, queue: nil) { @Sendable _ in
+            Task { @MainActor in action() }
+        }
+    }
+}
+
 enum TimerMode: String, Equatable, Sendable {
     case focus
     case breakTime
@@ -61,13 +70,16 @@ final class TimerStore: ObservableObject {
     private let key = "NotchDock.focus.v1"
     private var sessionDay = Calendar.current.startOfDay(for: Date())
     private var endDate: Date?
+    var restoredCompletion = false
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         guard let data = defaults.data(forKey: key),
               let state = try? JSONDecoder().decode(Snapshot.self, from: data),
               let savedMode = TimerMode(rawValue: state.mode),
-              (1...10800).contains(state.total), (0...state.total).contains(state.remaining) else { return }
+              (1...10800).contains(state.total), (0...state.total).contains(state.remaining),
+              (0...86400).contains(state.sessions),
+              !state.paused || (state.deadline == nil && state.remaining > 0) else { return }
         mode = savedMode
         totalSeconds = state.total
         remainingSeconds = state.remaining
@@ -75,11 +87,12 @@ final class TimerStore: ObservableObject {
         if Calendar.current.isDateInToday(state.day) { completedFocusSessions = state.sessions }
         if let deadline = state.deadline {
             if deadline > Date() {
-                endDate = deadline
+                endDate = min(deadline, Date().addingTimeInterval(Double(totalSeconds)))
                 isRunning = true
                 updateRemainingFromClock()
                 startTicker()
             } else {
+                restoredCompletion = mode == .focus
                 if mode == .focus && Calendar.current.isDateInToday(deadline) { completedFocusSessions += 1 }
                 remainingSeconds = totalSeconds
                 persist()
@@ -130,6 +143,7 @@ final class TimerStore: ObservableObject {
     }
 
     func selectPreset(_ preset: TimerPreset) {
+        guard (1...180).contains(preset.minutes) else { return }
         defer { persist() }
         stopTicker()
         finishResetWorkItem?.cancel()
@@ -149,6 +163,7 @@ final class TimerStore: ObservableObject {
     }
 
     func start() {
+        guard !isRunning else { return }
         defer { persist() }
         finishResetWorkItem?.cancel()
         didFinish = false
@@ -185,7 +200,7 @@ final class TimerStore: ObservableObject {
             handleTick()
             guard isRunning else { return }
         }
-        let deltaSeconds = delta * 60
+        let deltaSeconds = max(-180, min(180, delta)) * 60
         let newRemaining = max(60, min(180 * 60, remainingSeconds + deltaSeconds))
         guard newRemaining != remainingSeconds, delta >= 0 || newRemaining < remainingSeconds else { return }
         remainingSeconds = newRemaining
@@ -228,8 +243,7 @@ final class TimerStore: ObservableObject {
 
     private func updateRemainingFromClock() {
         guard let endDate else { return }
-        let secs = Int(ceil(endDate.timeIntervalSinceNow))
-        let updated = max(0, secs)
+        let updated = Int(min(Double(totalSeconds), max(0, ceil(endDate.timeIntervalSinceNow))))
         if updated != remainingSeconds { remainingSeconds = updated }
     }
 
@@ -253,5 +267,14 @@ final class TimerStore: ObservableObject {
         }
         finishResetWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 12.0, execute: work)
+    }
+}
+
+extension TimerStore {
+    func beginFocus(_ minutes: Int) {
+        guard !isRunning, !isPaused, (1...180).contains(minutes) else { return }
+        restoredCompletion = false
+        selectPreset(TimerPreset(id: "session", label: "\(minutes)m", minutes: minutes, mode: .focus))
+        start()
     }
 }

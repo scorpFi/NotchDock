@@ -1,5 +1,6 @@
 import SwiftUI
 import EventKit
+import Combine
 
 struct ScheduleDestination: Identifiable {
     let id: String
@@ -7,9 +8,19 @@ struct ScheduleDestination: Identifiable {
 }
 
 extension EKEventStore {
+    // EventKit can post several changes for one edit, including permission changes.
+    func observeSchedule(_ refresh: @escaping @MainActor @Sendable () -> Void) -> AnyCancellable {
+        let centre = NotificationCenter.default
+        return centre.publisher(for: .EKEventStoreChanged, object: self)
+            .merge(with: centre.publisher(for: .NSSystemTimeZoneDidChange))
+            .debounce(for: .milliseconds(120), scheduler: DispatchQueue.main)
+            .sink { @Sendable _ in Task { @MainActor in refresh() } }
+    }
+
     func destinations(for type: EKEntityType) -> [ScheduleDestination] {
         calendars(for: type).filter(\.allowsContentModifications).map {
-            ScheduleDestination(id: $0.calendarIdentifier, name: "\($0.title) (\($0.source.title))")
+            let suffix = $0.source.map { " (\($0.title))" } ?? ""
+            return ScheduleDestination(id: $0.calendarIdentifier, name: $0.title + suffix)
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 }
@@ -46,20 +57,54 @@ struct ScheduleDraft {
     var scheduled = false
     var priority = 0
     var repeatingReminder = false
+    var dueTimeZone: TimeZone?
 
     var cleanTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var eventInterval: DateInterval? {
         let cal = Calendar.current
         let start = timed ? date : cal.startOfDay(for: date)
-        let finish = timed ? end : cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: end))
+        let finish = timed ? end : cal.dateInterval(of: .day, for: end)?.end
         guard let finish, finish > start else { return nil }
         return DateInterval(start: start, end: finish)
     }
 
+    mutating func setAllDay(_ allDay: Bool) {
+        guard timed == allDay else { return }
+        let cal = Calendar.current
+        // The editor shows inclusive end dates. EventKit ends at the next midnight.
+        if allDay, end > date, end == cal.startOfDay(for: end) {
+            end = end.addingTimeInterval(-1)
+        } else if !allDay, let boundary = cal.dateInterval(of: .day, for: end)?.end,
+                  boundary.timeIntervalSince(end) == 1 {
+            end = boundary
+        }
+        timed = !allDay
+    }
+
+    mutating func moveStart(to new: Date) {
+        if timed {
+            end = new.addingTimeInterval(max(60, end.timeIntervalSince(date)))
+        } else {
+            let cal = Calendar.current
+            let delta = cal.dateComponents([.day], from: cal.startOfDay(for: date), to: cal.startOfDay(for: new))
+            end = cal.date(byAdding: delta, to: end) ?? new
+        }
+        date = new
+    }
+
+    // EventKit uses Gregorian components even when the user's display calendar differs.
+    static func reminderDate(_ parts: DateComponents) -> Date? {
+        Calendar(identifier: .gregorian).date(from: parts)
+    }
+
     var due: DateComponents? {
         guard scheduled else { return nil }
-        return Calendar(identifier: .gregorian).dateComponents(timed ? [.calendar, .year, .month, .day, .hour, .minute] : [.calendar, .year, .month, .day], from: date)
+        var calendar = Calendar(identifier: .gregorian)
+        if timed, let dueTimeZone { calendar.timeZone = dueTimeZone }
+        var components = calendar.dateComponents(timed ? [.calendar, .year, .month, .day, .hour, .minute] : [.calendar, .year, .month, .day], from: date)
+        components.timeZone = timed ? dueTimeZone : nil
+        return components
     }
 }
 
@@ -118,17 +163,9 @@ struct ScheduleEditor: View {
                     }
                     .disabled((event && draft.id != nil) || draft.repeatingReminder)
                     if event {
-                        Toggle("All day", isOn: Binding(get: { !draft.timed }, set: { draft.timed = !$0 }))
-                        DatePicker("Starts", selection: $draft.date, displayedComponents: components)
-                            .onChange(of: draft.date) { old, new in
-                                if draft.timed {
-                                    draft.end = new.addingTimeInterval(max(60, draft.end.timeIntervalSince(old)))
-                                } else {
-                                    let cal = Calendar.current
-                                    let days = cal.dateComponents([.day], from: cal.startOfDay(for: old), to: cal.startOfDay(for: draft.end)).day ?? 0
-                                    draft.end = cal.date(byAdding: .day, value: max(0, days), to: new) ?? new
-                                }
-                            }
+                        Toggle("All day", isOn: Binding(get: { !draft.timed }, set: { draft.setAllDay($0) }))
+                        DatePicker("Starts", selection: Binding(get: { draft.date }, set: { draft.moveStart(to: $0) }),
+                                   displayedComponents: components)
                         DatePicker("Ends", selection: $draft.end, displayedComponents: components)
                     } else {
                         Picker("Priority", selection: $draft.priority) {

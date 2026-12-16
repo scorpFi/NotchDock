@@ -3,7 +3,7 @@ import SwiftUI
 struct CalendarModuleView: View {
     @ObservedObject var store: CalendarStore
 
-    private let calendar = Calendar.current
+    private let calendar = Calendar.autoupdatingCurrent
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 7)
 
     var body: some View {
@@ -38,7 +38,7 @@ struct CalendarModuleView: View {
         VStack(spacing: 10) {
             HStack(spacing: 6) {
                 Text(monthYearTitle)
-                    .font(.drawerHeading)
+                    .font(.drawerHeading).lineLimit(1).minimumScaleFactor(0.85)
                     .foregroundStyle(.white)
 
                 Spacer()
@@ -202,7 +202,9 @@ struct CalendarModuleView: View {
                     Button(error + "  ×") { store.actionError = nil }
                         .buttonStyle(.plain).font(.drawerCaption).foregroundStyle(.orange).lineLimit(2)
                 }
-                if store.selectedDayEvents.isEmpty {
+                if store.isLoading && store.selectedDayEvents.isEmpty {
+                    ProgressView().controlSize(.small)
+                } else if store.selectedDayEvents.isEmpty {
                     DrawerEmptyState(
                         symbol: "calendar.badge.checkmark", tint: NotchModule.calendar.tint,
                         title: "No events scheduled", detail: "Use New event to add one here."
@@ -314,9 +316,7 @@ struct CalendarModuleView: View {
     // MARK: - Date Helpers
 
     private var monthYearTitle: String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MMMM yyyy"
-        return formatter.string(from: store.displayedMonth)
+        store.displayedMonth.formatted(.dateTime.month(.wide).year())
     }
 
     private var selectedDayHeadline: String {
@@ -329,15 +329,11 @@ struct CalendarModuleView: View {
         if calendar.isDateInYesterday(store.selectedDate) {
             return "Yesterday"
         }
-        let formatter = DateFormatter()
-        formatter.dateFormat = "EEEE"
-        return formatter.string(from: store.selectedDate)
+        return store.selectedDate.formatted(.dateTime.weekday(.wide))
     }
 
     private var selectedDaySubline: String {
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate("d MMMM yyyy")
-        return formatter.string(from: store.selectedDate)
+        store.selectedDate.formatted(.dateTime.day().month(.wide).year())
     }
 
     private var weekdaySymbols: [String] {

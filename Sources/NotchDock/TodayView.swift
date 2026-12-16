@@ -59,7 +59,7 @@ struct TodayView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(timer.isPaused ? "Paused" : timer.didFinish ? "Finished" : timer.mode.title)
                             .font(.drawerCaption).foregroundStyle(.white.opacity(0.7))
-                        Text(timer.formattedRemaining).monospacedDigit().font(.system(size: 16, weight: .semibold))
+                        Text(timer.formattedRemaining).monospacedDigit().font(.custom("AvenirNext-Medium", fixedSize: 16))
                     }
                     Spacer(minLength: 0)
                 }.contentShape(Rectangle())
@@ -153,6 +153,8 @@ struct TodayView: View {
             }
             if !connected {
                 connect(.calendar)
+            } else if events.isEmpty && calendar.isLoading {
+                ProgressView().controlSize(.small)
             } else if events.isEmpty {
                 empty("sun.max", "Your day is clear", "No more events today")
             } else {
@@ -180,7 +182,7 @@ struct TodayView: View {
     }
 
     private var tasks: some View {
-        let due = reminders.allIncomplete.filter { $0.isDueToday || $0.isOverdue }
+        let due = reminders.todayReminders
         let connected = reminders.authState == .authorized
         return VStack(spacing: 8) {
             heading(.reminders, "Due today", count: connected ? due.count : nil) {
@@ -199,10 +201,12 @@ struct TodayView: View {
                 ScheduleList(items: due, canEdit: { $0.editable && reminders.draft == nil },
                              edit: showReminder) { item in
                     HStack(spacing: 6) {
-                        Button { reminders.completeReminder(id: item.id) } label: {
+                        Button { reminders.completeReminder(item) } label: {
                             Circle().stroke(item.swiftUIColor, lineWidth: 1.6).frame(width: 16, height: 16)
                                 .frame(width: DrawerControl.compact.height, height: 32).contentShape(Rectangle())
-                        }.help("Complete " + item.title)
+                        }
+                        .disabled(!item.editable)
+                        .help(item.editable ? "Complete " + item.title : "Read-only reminder")
                         Button { showReminder(item) } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(item.title).font(.drawerLabel)
@@ -243,18 +247,36 @@ struct TodayView: View {
                 TextField("Quick capture", text: $capture, prompt: Text(saved ?? "Jot something down…").foregroundStyle(.white.opacity(0.6)))
                     .textFieldStyle(.plain).onSubmit { saveNote() }
                     .onChange(of: capture) { captureError = nil }
-                Button(action: saveNote) { Text("Note ↵").drawerPill(.compact) }
-                    .foregroundStyle(NotchModule.notes.tint)
-                    .help("Save as a local note")
-                if reminders.authState == .authorized {
-                    Divider().frame(height: 14)
-                    Button(action: saveTask) { Text("Remind today").drawerPill(.compact) }
-                        .foregroundStyle(NotchModule.reminders.tint)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+                HStack(spacing: 6) {
+                    Button(action: saveNote) {
+                        HStack(spacing: 5) {
+                            Text("Note")
+                            Image(systemName: "return")
+                        }
+                    }
+                    .buttonStyle(CaptureButtonStyle(tint: NotchModule.notes.tint))
+                    .accessibilityLabel("Save note")
+                    .help("Save as a local note (Return)")
+                    if reminders.authState == .authorized {
+                        Button(action: saveTask) {
+                            HStack(spacing: 5) {
+                                Image(systemName: "bell")
+                                Text("Remind today")
+                            }
+                        }
+                        .buttonStyle(CaptureButtonStyle(tint: NotchModule.reminders.tint))
+                        .accessibilityLabel("Remind today")
                         .help("Save to the default reminders list for today")
+                    }
                 }
+                .fixedSize(horizontal: true, vertical: false)
             }
-            .font(.drawerBody)
-            .padding(.horizontal, 12).frame(height: 36)
+            .font(.system(size: 13))
+            .padding(.leading, 12)
+            .padding(.trailing, 6)
+            .frame(height: 38)
             .background(.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.09)))
         }
@@ -298,7 +320,7 @@ struct DayClock: View {
                 Text(date, format: .dateTime.weekday(.wide).day().month(.abbreviated))
                     .font(.drawerLabel)
                 Text(date, format: .dateTime.hour().minute())
-                    .font(.system(size: 34, weight: .medium, design: .rounded)).monospacedDigit()
+                    .font(DrawerType.serif(39)).monospacedDigit()
                     .minimumScaleFactor(0.75).lineLimit(1)
             }
             .foregroundStyle(.white).shadow(color: .black.opacity(0.35), radius: 4)
@@ -306,5 +328,20 @@ struct DayClock: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 15).stroke(.white.opacity(0.11)))
+    }
+}
+
+private struct CaptureButtonStyle: ButtonStyle {
+    let tint: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 12, weight: .medium))
+            .lineLimit(1)
+            .foregroundStyle(tint)
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background(tint.opacity(configuration.isPressed ? 0.28 : 0.13), in: Capsule())
+            .contentShape(Capsule())
     }
 }

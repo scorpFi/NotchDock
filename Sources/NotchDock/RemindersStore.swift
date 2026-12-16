@@ -22,7 +22,7 @@ struct ReminderListSummary: Identifiable, Hashable, Sendable {
     let colorRed: Double
     let colorGreen: Double
     let colorBlue: Double
-    let incompleteCount: Int
+    var incompleteCount: Int
 
     var swiftUIColor: Color {
         Color(red: colorRed, green: colorGreen, blue: colorBlue)
@@ -37,7 +37,7 @@ struct ReminderItem: Identifiable, Hashable, Sendable {
     let timed: Bool
     let editable: Bool
     let repeats: Bool
-    let isOverdue: Bool
+    let modified: Date?
     let isDueToday: Bool
     let priority: Int
     let listID: String
@@ -48,6 +48,13 @@ struct ReminderItem: Identifiable, Hashable, Sendable {
 
     var swiftUIColor: Color {
         Color(red: colorRed, green: colorGreen, blue: colorBlue)
+    }
+
+    var isOverdue: Bool { isOverdue(at: Date()) }
+
+    func isOverdue(at now: Date) -> Bool {
+        guard let dueDate else { return false }
+        return dueDate < (timed ? now : Calendar.current.startOfDay(for: now))
     }
 
     var dueLabel: String? {
@@ -71,21 +78,31 @@ final class RemindersStore: ObservableObject {
     @Published private(set) var isLoading: Bool = false
 
     private let eventStore: EKEventStore
-    private let calendar = Calendar.current
-    private var storeChangeObserver: Any?
+    private var calendar: Calendar { .current }
+    private var storeChangeObserver: AnyCancellable?
 
-    init(eventStore: EKEventStore = EKEventStore()) {
+    init(eventStore: EKEventStore = EKEventStore(), automaticRefresh: Bool = true) {
         self.eventStore = eventStore
+        guard automaticRefresh else { return }
         refreshAuthorizationStatus()
-        storeChangeObserver = NotificationCenter.default.addObserver(
-            forName: .EKEventStoreChanged,
-            object: eventStore,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in
-                self?.reloadReminders()
-            }
+        storeChangeObserver = eventStore.observeSchedule { [weak self] in
+            self?.refreshAuthorizationStatus()
         }
+    }
+
+    // Cache these once per fetch. The Today drawer also redraws as the timer ticks.
+    private(set) var todayReminders: [ReminderItem] = []
+    private(set) var scheduledCount = 0
+    private var loadedDay = Calendar.current.startOfDay(for: Date())
+
+    private func replaceReminders(_ items: [ReminderItem]) {
+        let now = Date()
+        loadedDay = calendar.startOfDay(for: now)
+        let tomorrow = calendar.dateInterval(of: .day, for: now)?.end ?? now
+        // The fetch sorts dated items first, in chronological order.
+        todayReminders = Array(items.prefix { ($0.dueDate ?? .distantFuture) < tomorrow })
+        scheduledCount = items.firstIndex { $0.dueDate == nil } ?? items.count
+        allIncomplete = items
     }
 
     var filteredReminders: [ReminderItem] {
@@ -93,7 +110,7 @@ final class RemindersStore: ObservableObject {
         case .all:
             return allIncomplete
         case .today:
-            return allIncomplete.filter { $0.isDueToday || $0.isOverdue }
+            return todayReminders
         case .scheduled:
             return allIncomplete.filter { $0.dueDate != nil }
         case .list(let listID):
@@ -101,13 +118,7 @@ final class RemindersStore: ObservableObject {
         }
     }
 
-    var todayCount: Int {
-        allIncomplete.filter { $0.isDueToday || $0.isOverdue }.count
-    }
-
-    var scheduledCount: Int {
-        allIncomplete.filter { $0.dueDate != nil }.count
-    }
+    var todayCount: Int { todayReminders.count }
 
     var selectedFilterTitle: String {
         switch selectedFilter {
@@ -119,19 +130,21 @@ final class RemindersStore: ObservableObject {
         }
     }
 
-    func refreshAuthorizationStatus() {
+    func refreshAuthorizationStatus(force: Bool = true) {
         let status = EKEventStore.authorizationStatus(for: .reminder)
-        Self.logAuth("Reminders status rawValue=\(status.rawValue)")
+        let next: RemindersAuthState
         switch status {
         case .fullAccess, .authorized:
-            authState = .authorized
+            next = .authorized
         case .notDetermined:
-            authState = .notDetermined
+            next = .notDetermined
         case .denied, .restricted, .writeOnly:
-            authState = .denied
+            next = .denied
         @unknown default:
-            authState = .denied
+            next = .denied
         }
+        guard force || authState != next || !calendar.isDateInToday(loadedDay) else { return }
+        if authState != next { authState = next }
         reloadReminders()
     }
 
@@ -139,33 +152,11 @@ final class RemindersStore: ObservableObject {
         NSApp.activate(ignoringOtherApps: true)
         Task {
             do {
-                let granted = try await eventStore.requestFullAccessToReminders()
-                Self.logAuth("Reminders requestFullAccess granted=\(granted)")
-                eventStore.reset()
-                if granted {
-                    authState = .authorized
-                    reloadReminders()
-                } else {
-                    refreshAuthorizationStatus()
-                }
+                _ = try await eventStore.requestFullAccessToReminders()
             } catch {
-                Self.logAuth("Reminders requestFullAccess error=\(error.localizedDescription)")
-                refreshAuthorizationStatus()
+                actionError = error.localizedDescription
             }
-        }
-    }
-
-    private static func logAuth(_ message: String) {
-        let line = "[\(ISO8601DateFormatter().string(from: Date()))] \(message)\n"
-        let url = URL(fileURLWithPath: "/tmp/notchdock_auth.log")
-        if let data = line.data(using: .utf8) {
-            if let handle = try? FileHandle(forWritingTo: url) {
-                handle.seekToEndOfFile()
-                handle.write(data)
-                try? handle.close()
-            } else {
-                try? data.write(to: url)
-            }
+            refreshAuthorizationStatus()
         }
     }
 
@@ -181,95 +172,91 @@ final class RemindersStore: ObservableObject {
         }
     }
 
+    private var fetchRequest: Any?
     private var fetchVersion = 0
 
     func reloadReminders() {
         fetchVersion += 1
         let version = fetchVersion
+        if let request = fetchRequest {
+            eventStore.cancelFetchRequest(request)
+            fetchRequest = nil
+        }
         guard authState == .authorized else {
-            allIncomplete = []
+            replaceReminders([])
             lists = []
+            isLoading = false
+            return
+        }
+
+        let sources = eventStore.calendars(for: .reminder)
+        // Keep a value snapshot. A sync or permission change can invalidate the calendars
+        // before the background fetch returns.
+        let summaries = sources.map { list in
+            let rgb = Self.rgbComponents(from: list.cgColor)
+            return ReminderListSummary(
+                id: list.calendarIdentifier, title: list.title,
+                colorRed: rgb.r, colorGreen: rgb.g, colorBlue: rgb.b, incompleteCount: 0
+            )
+        }
+        if case .list(let id) = selectedFilter, !summaries.contains(where: { $0.id == id }) {
+            selectedFilter = .all
+        }
+        guard !sources.isEmpty else {
+            replaceReminders([])
+            lists = []
+            isLoading = false
             return
         }
 
         isLoading = true
-        let store = eventStore
-        Task { [weak self] in
-            let (items, listSummaries) = await Self.fetchIncompleteReminders(from: store)
-            guard let self, self.fetchVersion == version else { return }
-            self.allIncomplete = items
-            self.lists = listSummaries
-            self.isLoading = false
-        }
-    }
-
-    private static func fetchIncompleteReminders(
-        from store: EKEventStore
-    ) async -> ([ReminderItem], [ReminderListSummary]) {
-        let reminderCalendars = store.calendars(for: .reminder)
-        let predicate = store.predicateForIncompleteReminders(
-            withDueDateStarting: nil,
-            ending: nil,
-            calendars: reminderCalendars
+        let predicate = eventStore.predicateForIncompleteReminders(
+            withDueDateStarting: nil, ending: nil, calendars: sources
         )
-
-        // EventKit can call back on a background queue. Only pass value types back to the UI.
-        let items: [ReminderItem] = await withCheckedContinuation { continuation in
-            store.fetchReminders(matching: predicate) { @Sendable fetched in
-                continuation.resume(returning: Self.reminderItems(from: fetched ?? []))
+        // Cancelling an EventKit fetch suppresses its callback, so never suspend a
+        // checked continuation here. A callback already running can still arrive late.
+        fetchRequest = eventStore.fetchReminders(matching: predicate) { @Sendable [weak self] fetched in
+            let items = Self.reminderItems(from: fetched ?? [])
+            var counts: [String: Int] = [:]
+            for item in items { counts[item.listID, default: 0] += 1 }
+            let lists = summaries.map { summary in
+                var list = summary
+                list.incompleteCount = counts[list.id, default: 0]
+                return list
+            }
+            Task { @MainActor in
+                guard let self, self.fetchVersion == version else { return }
+                self.fetchRequest = nil
+                self.replaceReminders(items)
+                self.lists = lists
+                self.isLoading = false
             }
         }
-
-        var countsByList: [String: Int] = [:]
-        for item in items {
-            countsByList[item.listID, default: 0] += 1
-        }
-
-        let listSummaries: [ReminderListSummary] = reminderCalendars.map { list in
-            let rgb = Self.rgbComponents(from: list.cgColor)
-            return ReminderListSummary(
-                id: list.calendarIdentifier,
-                title: list.title,
-                colorRed: rgb.r,
-                colorGreen: rgb.g,
-                colorBlue: rgb.b,
-                incompleteCount: countsByList[list.calendarIdentifier] ?? 0
-            )
-        }
-
-        return (items, listSummaries)
     }
 
     nonisolated static func reminderItems(from ekReminders: [EKReminder]) -> [ReminderItem] {
-        let now = Date()
         let cal = Calendar.current
-
-        return ekReminders.map { rem in
-            let rgb = Self.rgbComponents(from: rem.calendar.cgColor)
-            let due = rem.dueDateComponents.flatMap { cal.date(from: $0) }
-            let timed = rem.dueDateComponents?.hour != nil
-            let isDueToday = due.map { cal.isDateInToday($0) } ?? false
-            let isOverdue: Bool
-            if let due {
-                isOverdue = due < (timed ? now : cal.startOfDay(for: now))
-            } else {
-                isOverdue = false
-            }
+        var seen = Set<String>()
+        return ekReminders.compactMap { rem -> ReminderItem? in
+            guard let list = rem.calendar, !rem.isCompleted,
+                  seen.insert(rem.calendarItemIdentifier).inserted else { return nil }
+            let rgb = Self.rgbComponents(from: list.cgColor)
+            let parts = rem.dueDateComponents
+            let due = parts.flatMap(ScheduleDraft.reminderDate)
+            let title = rem.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return ReminderItem(
                 id: rem.calendarItemIdentifier,
-                title: rem.title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-                    ? rem.title!
-                    : "Untitled Reminder",
+                title: title.isEmpty ? "Untitled Reminder" : title,
                 notes: rem.notes?.trimmingCharacters(in: .whitespacesAndNewlines),
                 dueDate: due,
-                timed: timed,
-                editable: rem.calendar.allowsContentModifications,
+                timed: parts?.hour != nil,
+                editable: list.allowsContentModifications,
                 repeats: rem.hasRecurrenceRules,
-                isOverdue: isOverdue,
-                isDueToday: isDueToday,
+                modified: rem.lastModifiedDate,
+                isDueToday: due.map { cal.isDateInToday($0) } ?? false,
                 priority: rem.priority,
-                listID: rem.calendar.calendarIdentifier,
-                listTitle: rem.calendar.title,
+                listID: list.calendarIdentifier,
+                listTitle: list.title,
                 colorRed: rgb.r,
                 colorGreen: rgb.g,
                 colorBlue: rgb.b
@@ -310,8 +297,8 @@ final class RemindersStore: ObservableObject {
     }
 
     func editReminder(_ id: String) {
-        guard let item = eventStore.calendarItem(withIdentifier: id) as? EKReminder,
-              !item.isCompleted, item.calendar.allowsContentModifications else {
+        guard authState == .authorized, let item = eventStore.calendarItem(withIdentifier: id) as? EKReminder,
+              !item.isCompleted, item.calendar?.allowsContentModifications == true else {
             actionError = "Reminder unavailable. Refresh your lists."
             return
         }
@@ -322,10 +309,10 @@ final class RemindersStore: ObservableObject {
     nonisolated static func editDraft(for item: EKReminder) -> ScheduleDraft {
         let due = item.dueDateComponents
         return ScheduleDraft(id: item.calendarItemIdentifier, modified: item.lastModifiedDate, title: item.title ?? "",
-                              notes: item.notes ?? "", destination: item.calendar.calendarIdentifier,
-                              date: due.flatMap { Calendar.current.date(from: $0) } ?? Date(),
+                              notes: item.notes ?? "", destination: item.calendar?.calendarIdentifier ?? "",
+                              date: due.flatMap(ScheduleDraft.reminderDate) ?? Date(),
                               timed: due?.hour != nil, scheduled: due != nil, priority: item.priority,
-                              repeatingReminder: item.hasRecurrenceRules)
+                              repeatingReminder: item.hasRecurrenceRules, dueTimeZone: due?.timeZone)
     }
 
     func saveReminder(_ value: ScheduleDraft) -> String? {
@@ -335,15 +322,15 @@ final class RemindersStore: ObservableObject {
     func saveReminder(_ value: ScheduleDraft, followResult: Bool) -> String? {
         guard authState == .authorized, !value.cleanTitle.isEmpty,
               let list = eventStore.calendar(withIdentifier: value.destination),
-              list.allowsContentModifications else { return "Choose a writable list and enter a title." }
+              list.allowedEntityTypes.contains(.reminder), list.allowsContentModifications else { return "Choose a writable list and enter a title." }
         let item: EKReminder
         if let id = value.id {
             guard let current = eventStore.calendarItem(withIdentifier: id) as? EKReminder,
-                  !current.isCompleted, current.calendar.allowsContentModifications,
+                  !current.isCompleted, let source = current.calendar, source.allowsContentModifications,
                   current.hasRecurrenceRules == value.repeatingReminder,
                   current.lastModifiedDate == value.modified else { return "Reminder changed. Reopen it to edit." }
             if current.hasRecurrenceRules {
-                guard current.calendar.calendarIdentifier == value.destination, value.scheduled else {
+                guard source.calendarIdentifier == value.destination, value.scheduled else {
                     return "Keep the list and a due date for this repeating reminder."
                 }
             }
@@ -351,11 +338,11 @@ final class RemindersStore: ObservableObject {
         } else {
             item = EKReminder(eventStore: eventStore)
         }
-        if value.id == nil || item.calendar.calendarIdentifier != value.destination { item.calendar = list }
+        if value.id == nil || item.calendar?.calendarIdentifier != value.destination { item.calendar = list }
         item.title = value.cleanTitle
         item.notes = value.notes.isEmpty ? nil : value.notes
         item.priority = value.priority
-        let existing = item.dueDateComponents.flatMap { calendar.date(from: $0) }
+        let existing = item.dueDateComponents.flatMap(ScheduleDraft.reminderDate)
         if existing != (value.scheduled ? value.date : nil) || (item.dueDateComponents?.hour != nil) != value.timed {
             item.dueDateComponents = value.due
         }
@@ -378,18 +365,23 @@ final class RemindersStore: ObservableObject {
         }
     }
 
-    func completeReminder(id: String) {
-        guard authState == .authorized, let item = eventStore.calendarItem(withIdentifier: id) as? EKReminder,
-              item.calendar.allowsContentModifications, !item.isCompleted else {
-            actionError = "Cannot complete this reminder."
+    func completeReminder(_ displayed: ReminderItem) {
+        // A second click on a repeating item must not complete its next occurrence.
+        guard displayed.editable, allIncomplete.contains(displayed) else { return }
+        guard authState == .authorized,
+              let item = eventStore.calendarItem(withIdentifier: displayed.id) as? EKReminder,
+              item.calendar?.allowsContentModifications == true, !item.isCompleted,
+              item.lastModifiedDate == displayed.modified,
+              item.dueDateComponents.flatMap(ScheduleDraft.reminderDate) == displayed.dueDate else {
+            actionError = "Reminder changed or is unavailable. Check your list."
+            reloadReminders()
             return
         }
-        item.isCompleted = true
         item.completionDate = Date()
         do {
             try eventStore.save(item, commit: true)
             actionError = nil
-            allIncomplete.removeAll { $0.id == id }
+            replaceReminders(allIncomplete.filter { $0.id != displayed.id })
             reloadReminders()
         } catch {
             item.rollback()

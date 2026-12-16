@@ -82,24 +82,34 @@ struct QuickNote: Identifiable, Codable, Equatable, Sendable {
 
 @MainActor
 final class NotesStore: ObservableObject {
-    @Published private(set) var notes: [QuickNote] = []
+    @Published private(set) var notes: [QuickNote] = [] {
+        didSet {
+            sortedCache = nil
+            if oldValue.count != notes.count { noteIDs = Set(notes.map(\.id)) }
+        }
+    }
+    private var sortedCache: [QuickNote]?
+    private(set) var noteIDs = Set<UUID>()
+    @Published private(set) var problem: String?
+    private(set) var loadFailed = false
+    private var needsSave = false
     @Published var selectedNoteID: UUID?
     @Published var searchText: String = ""
     @Published private(set) var recentlyDeleted: QuickNote?
 
-    private let storageURL: URL
+    private var snapshot: LocalSnapshot
     private var saveWorkItem: DispatchWorkItem?
     private var undoClearWorkItem: DispatchWorkItem?
 
-    init() {
+    init(storageURL: URL? = nil) {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         let dir = appSupport.appendingPathComponent("NotchDock", isDirectory: true)
-        self.storageURL = dir.appendingPathComponent("notes.json")
+        snapshot = LocalSnapshot(storageURL ?? dir.appendingPathComponent("notes.json"))
 
         loadNotes()
 
-        if notes.isEmpty {
+        if notes.isEmpty && !loadFailed {
             let starter = QuickNote()
             notes = [starter]
             selectedNoteID = starter.id
@@ -110,12 +120,15 @@ final class NotesStore: ObservableObject {
     }
 
     var sortedNotes: [QuickNote] {
-        notes.sorted { lhs, rhs in
+        if let sortedCache { return sortedCache }
+        let sorted = notes.sorted { lhs, rhs in
             if lhs.isPinned != rhs.isPinned {
                 return lhs.isPinned && !rhs.isPinned
             }
             return lhs.updatedAt > rhs.updatedAt
         }
+        sortedCache = sorted
+        return sorted
     }
 
     var filteredNotes: [QuickNote] {
@@ -133,7 +146,8 @@ final class NotesStore: ObservableObject {
     }
 
     @discardableResult
-    func createNote() -> QuickNote {
+    func createNote() -> QuickNote? {
+        guard !loadFailed else { return nil }
         // Reuse an already-empty note if the user just clicked + on a blank one
         if let existingEmpty = notes.first(where: {
             $0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -152,20 +166,34 @@ final class NotesStore: ObservableObject {
         return note
     }
 
+    func createScratchpad(named name: String) -> QuickNote? {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return nil }
+        let note = QuickNote(title: title)
+        let next = [note] + notes
+        guard write(next) else { return nil }
+        notes = next
+        return note
+    }
+
     func updateTitle(id: UUID, title: String) {
         guard let idx = notes.firstIndex(where: { $0.id == id }) else { return }
         guard notes[idx].title != title else { return }
-        notes[idx].title = title
-        notes[idx].updatedAt = Date()
+        var note = notes[idx]
+        note.title = title
+        note.updatedAt = Date()
+        notes[idx] = note
         scheduleSave()
     }
 
     func updateRichBody(id: UUID, plain: String, rich: Data?) {
         guard let idx = notes.firstIndex(where: { $0.id == id }) else { return }
         guard notes[idx].body != plain || notes[idx].richBody != rich else { return }
-        notes[idx].body = plain
-        notes[idx].richBody = rich
-        notes[idx].updatedAt = Date()
+        var note = notes[idx]
+        note.body = plain
+        note.richBody = rich
+        note.updatedAt = Date()
+        notes[idx] = note
         scheduleSave()
     }
 
@@ -211,15 +239,14 @@ final class NotesStore: ObservableObject {
         NSPasteboard.general.setString(text, forType: .string)
     }
 
-    func flushPendingSave() {
-        if saveWorkItem != nil {
-            saveWorkItem?.cancel()
-            saveWorkItem = nil
-            persistNow()
-        }
+    @discardableResult
+    func flushPendingSave() -> Bool {
+        if needsSave { persistNow() }
+        return !needsSave
     }
 
     private func scheduleSave() {
+        needsSave = true
         saveWorkItem?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
@@ -231,14 +258,18 @@ final class NotesStore: ObservableObject {
     }
 
     private func loadNotes() {
-        guard FileManager.default.fileExists(atPath: storageURL.path) else { return }
         do {
-            let data = try Data(contentsOf: storageURL)
+            let data = try snapshot.load()
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
-            notes = try decoder.decode([QuickNote].self, from: data)
+            let loaded = try decoder.decode([QuickNote].self, from: data)
+            guard Set(loaded.map(\.id)).count == loaded.count else { throw CocoaError(.fileReadCorruptFile) }
+            notes = loaded
+        } catch CocoaError.fileReadNoSuchFile {
+            return
         } catch {
-            notes = []
+            loadFailed = true
+            problem = "Could not read notes.json. Your file is unchanged. Check the file and reopen NotchDock."
         }
     }
 
@@ -251,20 +282,26 @@ final class NotesStore: ObservableObject {
     }
 
     private func persistNow() {
-        _ = write(notes)
+        needsSave = !write(notes)
     }
 
     private func write(_ contents: [QuickNote]) -> Bool {
+        guard !loadFailed else { return false }
         do {
-            let dir = storageURL.deletingLastPathComponent()
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             encoder.dateEncodingStrategy = .iso8601
             let data = try encoder.encode(contents)
-            try data.write(to: storageURL, options: .atomic)
+            try snapshot.save(data)
+            saveWorkItem?.cancel()
+            saveWorkItem = nil
+            needsSave = false
+            if problem != nil { problem = nil }
             return true
+        } catch CocoaError.fileWriteFileExists {
+            problem = "Notes changed on disk. Copy your edits before reopening NotchDock."
+            return false
         } catch {
+            problem = "Could not save notes. Check available space and folder permissions."
             return false
         }
     }

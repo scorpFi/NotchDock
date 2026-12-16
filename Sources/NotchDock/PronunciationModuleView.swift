@@ -25,6 +25,14 @@ struct PronunciationModuleView: View {
     }
 
     var body: some View {
+        if let error = store.loadError {
+            Text(error).font(.drawerBody).foregroundStyle(.orange)
+        } else {
+            wordContent
+        }
+    }
+
+    private var wordContent: some View {
         HStack(spacing: 16) {
             Group {
                 if isEditing || store.currentWord == nil {
@@ -105,7 +113,7 @@ struct PronunciationModuleView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             Text(entry.word)
-                                .font(.system(size: 30, weight: .bold, design: .serif))
+                                .font(DrawerType.serif(32))
                                 .foregroundStyle(.white)
                                 .lineLimit(2)
 
@@ -127,8 +135,7 @@ struct PronunciationModuleView: View {
                         if !entry.sentence.isEmpty {
                             HStack(alignment: .center, spacing: 8) {
                                 Text("\"\(entry.sentence)\"")
-                                    .font(.system(size: 12, design: .serif))
-                                    .italic()
+                                    .font(DrawerType.serif(15).italic())
                                     .foregroundStyle(.white.opacity(0.75))
                                     .fixedSize(horizontal: false, vertical: true)
 
@@ -192,12 +199,15 @@ struct PronunciationModuleView: View {
                     )
                 }
                 .buttonStyle(.plain)
-                .disabled(!store.isModelAvailable)
                 .keyboardShortcut(.return, modifiers: .command)
 
-                Text("Emma · Natural")
-                    .font(.drawerCaption)
-                    .foregroundStyle(.white.opacity(0.62))
+                if case .failed(let error) = store.playbackState {
+                    Text(error).font(.drawerCaption).foregroundStyle(.orange)
+                } else {
+                    Text(store.isModelAvailable ? "Emma · Natural" : "Mac · British English")
+                        .font(.drawerCaption)
+                        .foregroundStyle(.white.opacity(0.62))
+                }
             }
         }
         .overlay {
@@ -223,7 +233,7 @@ struct PronunciationModuleView: View {
         }
         .onDrop(of: [UTType.fileURL, UTType.image], isTargeted: $isImageDropTargeted) { providers in
             store.extractDroppedImage(from: providers) { stored in
-                if let stored {
+                if let stored, store.currentWord?.id == entry.id {
                     store.setCurrentWordImage(stored)
                 }
             }
@@ -370,7 +380,7 @@ struct PronunciationModuleView: View {
                 prompt: Text("Word to practise today (e.g. pragmatic, candid)").foregroundStyle(.white.opacity(0.62))
             )
             .textFieldStyle(.plain)
-            .font(.system(size: 17, weight: .semibold, design: .serif))
+            .font(.drawerTitle)
             .foregroundStyle(.white)
             .focused($focusedField, equals: .word)
             .padding(.horizontal, 10)
@@ -381,7 +391,15 @@ struct PronunciationModuleView: View {
                     .stroke(focusedField == .word ? Color.white.opacity(0.28) : Color.white.opacity(0.09), lineWidth: 0.75)
             )
             .onChange(of: draftWord) { _, newValue in
-                meaningEditedManually = false
+                if editingExisting, let current = store.currentWord, current.word == newValue {
+                    draftMeaning = current.meaning
+                    draftIPA = current.ipa
+                    meaningEditedManually = !current.meaning.isEmpty
+                } else {
+                    meaningEditedManually = false
+                    draftMeaning = ""
+                    draftIPA = ""
+                }
                 scheduleLookup(for: newValue)
             }
             .onSubmit {

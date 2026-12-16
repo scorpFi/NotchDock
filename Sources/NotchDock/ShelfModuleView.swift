@@ -62,11 +62,18 @@ struct ShelfModuleView: View {
                 Text("Drop Shelf")
                     .font(.drawerHeading)
                     .foregroundStyle(.white)
-                Text(store.items.isEmpty
-                    ? "Saved files stay here until you remove them"
-                    : "\(store.items.count) \(store.items.count == 1 ? "file" : "files") saved (drag out anytime)")
-                    .font(.drawerCaption)
-                    .foregroundStyle(.white.opacity(0.62))
+                Group {
+                    if let problem = store.problem {
+                        Text(problem).foregroundStyle(.orange)
+                    } else if store.importing {
+                        Text("Copying files…")
+                    } else {
+                        Text(store.items.isEmpty
+                            ? "Saved files stay here until you remove them"
+                            : "\(store.items.count) \(store.items.count == 1 ? "file" : "files") saved (drag out anytime)")
+                            .foregroundStyle(.white.opacity(0.62))
+                    }
+                }.font(.drawerCaption)
             }
 
             Spacer()
@@ -102,6 +109,7 @@ struct ShelfModuleView: View {
                         )
                 }
                 .buttonStyle(.plain)
+                .disabled(store.importing)
                 .help(isConfirmingClear ? "Click again to remove all saved files from Shelf" : "Remove all saved files from Shelf")
             }
         }
@@ -200,8 +208,9 @@ struct ShelfModuleView: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
 
-                    if !item.fileSizeLabel.isEmpty {
-                        Text(item.fileSizeLabel)
+                    let size = item.fileSizeLabel
+                    if !size.isEmpty {
+                        Text(size)
                             .font(.drawerCaption)
                             .foregroundStyle(.white.opacity(0.62))
                     }
@@ -218,6 +227,7 @@ struct ShelfModuleView: View {
                 CopyOnlyDragSourceView(
                     fileURL: item.url,
                     previewImage: preview,
+                    canRemove: !store.importing,
                     tooltip: "\(item.fileName) - Drag to copy into another app, or double-click to open",
                     onDoubleClick: { store.openFile(item) },
                     onOpen: { store.openFile(item) },
@@ -235,6 +245,7 @@ struct ShelfModuleView: View {
                     .background(Color.black.opacity(0.65), in: Circle())
             }
             .buttonStyle(.plain)
+            .disabled(store.importing)
             .padding(7)
             .help("Remove from Shelf")
         }
@@ -244,6 +255,7 @@ struct ShelfModuleView: View {
 private struct CopyOnlyDragSourceView: NSViewRepresentable {
     let fileURL: URL
     let previewImage: NSImage
+    let canRemove: Bool
     let tooltip: String
     let onDoubleClick: () -> Void
     let onOpen: () -> Void
@@ -263,7 +275,7 @@ private struct CopyOnlyDragSourceView: NSViewRepresentable {
         nsView.onDoubleClick = onDoubleClick
         nsView.onOpen = onOpen
         nsView.onReveal = onReveal
-        nsView.onRemove = onRemove
+        nsView.onRemove = canRemove ? onRemove : nil
     }
 }
 
@@ -334,6 +346,7 @@ private final class CopyOnlyDragNSView: NSView, NSDraggingSource {
 
         let removeItem = NSMenuItem(title: "Remove from Shelf", action: #selector(handleRemove), keyEquivalent: "")
         removeItem.target = self
+        if onRemove == nil { removeItem.action = nil }
         menu.addItem(removeItem)
 
         return menu

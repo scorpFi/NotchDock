@@ -8,7 +8,7 @@ case "$mode" in
 esac
 
 ./build.sh
-app="$PWD/build/NotchDock.app"
+app="${NOTCHDOCK_OUTPUT_DIR:-$PWD/build}/NotchDock.app"
 codesign --verify --deep "$app"
 if pgrep -x NotchDock >/dev/null; then
     osascript -e 'tell application id "com.adriandarda.NotchDock" to quit'
