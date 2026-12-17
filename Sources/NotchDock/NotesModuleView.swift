@@ -209,15 +209,6 @@ struct NotesModuleView: View {
 
                     ZStack(alignment: .bottom) {
                     ZStack(alignment: .topLeading) {
-                        if note.body.isEmpty {
-                            Text("Jot something down...")
-                                .font(.drawerBody)
-                                .foregroundStyle(.white.opacity(0.62))
-                                .padding(.top, 2)
-                                .padding(.leading, 4)
-                                .allowsHitTesting(false)
-                        }
-
                         NoteBodyEditor(
                             noteID: note.id,
                             plainBody: note.body,

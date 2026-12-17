@@ -138,6 +138,29 @@ final class LinkTextView: NSTextView {
         onAddLink?()
     }
 
+    /// Shown while the note is empty. Drawn by the text view itself, at the exact spot the
+    /// first typed letter would go, so the caret and the placeholder always line up.
+    var placeholder = "Jot something down..." {
+        didSet { needsDisplay = true }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard string.isEmpty, !placeholder.isEmpty else { return }
+        let padding = textContainer?.lineFragmentPadding ?? 0
+        let origin = NSPoint(x: textContainerOrigin.x + padding, y: textContainerOrigin.y)
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: Self.bodyFont,
+            .foregroundColor: NSColor.white.withAlphaComponent(0.62)
+        ]
+        NSAttributedString(string: placeholder, attributes: attributes).draw(at: origin)
+    }
+
+    override func didChangeText() {
+        super.didChangeText()
+        needsDisplay = true
+    }
+
     /// Pasted rich text keeps its links but takes the note's own font and colour, so text
     /// copied from a web page never turns up black on the dark drawer.
     override func paste(_ sender: Any?) {
@@ -263,6 +286,7 @@ struct NoteBodyEditor: NSViewRepresentable {
             textView.setSelectedRange(NSRange(location: content.length, length: 0))
             textView.typingAttributes = LinkTextView.baseAttributes
             textView.undoManager?.removeAllActions()
+            textView.needsDisplay = true
         }
 
         func textDidChange(_ notification: Notification) {
