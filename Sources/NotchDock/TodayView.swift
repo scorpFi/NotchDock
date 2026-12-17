@@ -241,10 +241,11 @@ struct TodayView: View {
     private var captureBar: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let captureError { Text(captureError).font(.drawerCaption).foregroundStyle(.orange).lineLimit(2) }
-            HStack(spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: saved == nil ? "square.and.pencil" : "checkmark.circle.fill")
                     .foregroundStyle(saved == nil ? Color.white.opacity(0.68) : .green)
-                TextField("Quick capture", text: $capture, prompt: Text(saved ?? "Jot something down…").foregroundStyle(.white.opacity(0.6)))
+                    .frame(width: 16)
+                TextField("Quick capture", text: $capture, prompt: Text(saved ?? "").foregroundStyle(.white.opacity(0.6)))
                     .textFieldStyle(.plain).onSubmit { saveNote() }
                     .onChange(of: capture) { captureError = nil }
                     .lineLimit(1)
