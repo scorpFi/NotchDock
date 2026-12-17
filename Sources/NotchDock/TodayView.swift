@@ -245,7 +245,7 @@ struct TodayView: View {
                 Image(systemName: saved == nil ? "square.and.pencil" : "checkmark.circle.fill")
                     .foregroundStyle(saved == nil ? Color.white.opacity(0.68) : .green)
                     .frame(width: 16)
-                TextField("Quick capture", text: $capture, prompt: Text(saved ?? "Jot something down…").foregroundStyle(.white.opacity(0.6)))
+                TextField("Quick capture", text: $capture, prompt: Text(saved ?? "").foregroundStyle(.white.opacity(0.6)))
                     .textFieldStyle(.plain).onSubmit { saveNote() }
                     .onChange(of: capture) { captureError = nil }
                     .lineLimit(1)
